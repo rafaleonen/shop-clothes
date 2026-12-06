@@ -3,10 +3,34 @@ import { createRoot } from "react-dom/client";
 import { createBrowserRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import "./styles/globals.css";
-import { App } from "./App";
+import { Layout, type LayoutRouteHandle } from "./components/layout/layout";
+import { Home } from "./pages/home";
 
 const router = createBrowserRouter([
-  { path: "/", element: <App /> },
+  {
+    element: <Layout />,
+    children: [
+      {
+        index: true,
+        element: <Home />,
+        handle: { overlayHeader: true } satisfies LayoutRouteHandle,
+      },
+      {
+        path: "/catalog",
+        lazy: async () => ({
+          Component: (await import("./pages/catalog")).CatalogPage,
+        }),
+      },
+    ],
+  },
+  {
+    path: "/admin",
+    lazy: async () => ({
+      Component: (await import("./components/layout/dashboard-layout"))
+        .DashboardLayout,
+    }),
+    children: [],
+  },
   {
     path: "/ui",
     lazy: async () => ({

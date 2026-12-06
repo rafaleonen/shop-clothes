@@ -1,0 +1,94 @@
+export type ProductCategory = "camisetas" | "calcas" | "tenis";
+
+export type Product = {
+  id: string;
+  name: string;
+  category: ProductCategory;
+  price: number;
+  colors: number;
+  /** Nome do arquivo em `shared/assets/products/`. */
+  image: string;
+};
+
+export const categoryLabels: Record<ProductCategory, string> = {
+  camisetas: "Camisetas",
+  calcas: "Calças",
+  tenis: "Tênis",
+};
+
+export const products: Product[] = [
+  {
+    "id": "camiseta-oversized-pulse",
+    "name": "Camiseta Oversized Pulse",
+    "category": "camisetas",
+    "price": 149,
+    "colors": 3,
+    "image": "camiseta-oversized-pulse.webp"
+  },
+  {
+    "id": "calca-cargo-orbit",
+    "name": "Calça Cargo Orbit",
+    "category": "calcas",
+    "price": 329,
+    "colors": 3,
+    "image": "calca-cargo-orbit.webp"
+  },
+  {
+    "id": "tenis-volt-runner",
+    "name": "Tênis Volt Runner",
+    "category": "tenis",
+    "price": 699,
+    "colors": 3,
+    "image": "tenis-volt-runner.webp"
+  },
+  {
+    "id": "camiseta-neon-grid",
+    "name": "Camiseta Neon Grid",
+    "category": "camisetas",
+    "price": 169,
+    "colors": 3,
+    "image": "camiseta-neon-grid.webp"
+  },
+  {
+    "id": "calca-jogger-drift",
+    "name": "Calça Jogger Drift",
+    "category": "calcas",
+    "price": 279,
+    "colors": 3,
+    "image": "calca-jogger-drift.webp"
+  },
+  {
+    "id": "tenis-night-court",
+    "name": "Tênis Night Court",
+    "category": "tenis",
+    "price": 799,
+    "colors": 3,
+    "image": "tenis-night-court.webp"
+  },
+  {
+    "id": "camiseta-essential",
+    "name": "Camiseta Essential",
+    "category": "camisetas",
+    "price": 119,
+    "colors": 3,
+    "image": "camiseta-essential.webp"
+  },
+  {
+    "id": "tenis-halo-low",
+    "name": "Tênis Halo Low",
+    "category": "tenis",
+    "price": 589,
+    "colors": 3,
+    "image": "tenis-halo-low.webp"
+  }
+];
+
+const productImages = import.meta.glob<string>("../assets/products/*.webp", {
+  eager: true,
+  import: "default",
+});
+
+/** Resolve o nome do arquivo (`product.image`) para a URL gerada pelo Vite. */
+export function getProductImage(fileName: string) {
+  return productImages[`../assets/products/${fileName}`];
+}
