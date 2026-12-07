@@ -6,6 +6,13 @@ import "./styles/globals.css";
 import { Layout, type LayoutRouteHandle } from "./components/layout/layout";
 import { Home } from "./pages/home";
 
+const notFoundRoute = {
+  path: "*",
+  lazy: async () => ({
+    Component: (await import("./pages/not-found")).NotFoundPage,
+  }),
+};
+
 const router = createBrowserRouter([
   {
     element: <Layout />,
@@ -21,6 +28,7 @@ const router = createBrowserRouter([
           Component: (await import("./pages/catalog")).CatalogPage,
         }),
       },
+      notFoundRoute,
     ],
   },
   {
@@ -29,7 +37,7 @@ const router = createBrowserRouter([
       Component: (await import("./components/layout/dashboard-layout"))
         .DashboardLayout,
     }),
-    children: [],
+    children: [notFoundRoute],
   },
   {
     path: "/ui",
