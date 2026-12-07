@@ -7,27 +7,36 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
-import { Outlet } from "react-router";
+import { Link, Outlet } from "react-router";
 import { SidebarItem } from "../../shared/ui";
 import { useRouterLink } from "./use-router-link";
-import { Link } from "react-router";
 
-const sidebarItems: { to: string; label: string; icon: LucideIcon }[] = [
+type SidebarEntry = {
+  to: string;
+  label: string;
+  icon: LucideIcon;
+  /** Rota ainda sem design definido. */
+  disabled?: boolean;
+};
+
+const sidebarItems: SidebarEntry[] = [
   { to: "/admin", label: "Visão geral", icon: LayoutDashboard },
-  { to: "/admin/pedidos", label: "Pedidos", icon: ShoppingCart },
-  { to: "/admin/produtos", label: "Produtos", icon: Package },
-  { to: "/admin/estoque", label: "Estoque", icon: Truck },
-  { to: "/admin/clientes", label: "Clientes", icon: Users },
-  { to: "/admin/configuracoes", label: "Configurações", icon: Settings },
+  { to: "/admin/customers", label: "Clientes", icon: Users },
+  { to: "/admin/orders", label: "Pedidos", icon: ShoppingCart },
+  { to: "/admin/produtos", label: "Produtos", icon: Package, disabled: true },
+  { to: "/admin/estoque", label: "Estoque", icon: Truck, disabled: true },
+  { to: "/admin/configuracoes", label: "Configurações", icon: Settings, disabled: true },
 ];
 
-function SidebarLink({ to, label, icon: Icon }: (typeof sidebarItems)[number]) {
+function SidebarLink({ to, label, icon: Icon, disabled }: SidebarEntry) {
   const { href, onClick, active } = useRouterLink(to);
   return (
     <SidebarItem.Root
-      to={href}
+      href={href}
       onClick={onClick}
       active={active}
+      disabled={disabled}
+      title={disabled ? "Em breve" : undefined}
       className="w-full"
     >
       <SidebarItem.Icon>
@@ -41,10 +50,11 @@ function SidebarLink({ to, label, icon: Icon }: (typeof sidebarItems)[number]) {
 function Sidebar() {
   return (
     <aside className="sticky top-0 flex h-svh w-60 shrink-0 flex-col gap-1.5 border-r border-border px-4 py-7">
-      <Link aria-current="page" className="cursor-pointer" to="/">
-        <span className="px-3 pb-7 font-display text-lg font-bold text-fg">
-          SHOP LAB
-        </span>
+      <Link
+        to="/"
+        className="self-start px-3 pb-7 font-display text-lg font-bold text-fg outline-none focus-visible:underline"
+      >
+        SHOP LAB
       </Link>
       <nav aria-label="Painel administrativo" className="flex flex-col gap-1.5">
         {sidebarItems.map((item) => (

@@ -49,7 +49,22 @@ const router = createBrowserRouter([
       Component: (await import("./components/layout/dashboard-layout"))
         .DashboardLayout,
     }),
-    children: [notFoundRoute],
+    children: [
+      {
+        path: "orders",
+        lazy: async () => ({
+          Component: (await import("./pages/admin-orders")).AdminOrdersPage,
+        }),
+      },
+      {
+        path: "customers",
+        lazy: async () => ({
+          Component: (await import("./pages/admin-customers"))
+            .AdminCustomersPage,
+        }),
+      },
+      notFoundRoute,
+    ],
   },
   {
     path: "/ui",

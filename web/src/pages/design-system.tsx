@@ -1,4 +1,4 @@
-import { ArrowRight, CreditCard, Package, Send, ShoppingCart, Truck, User, Users } from 'lucide-react'
+import { ArrowRight, Settings, CreditCard, Package, Send, ShoppingCart, Truck, User, Users } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import {
   Avatar,
@@ -139,6 +139,10 @@ export function DesignSystemPage() {
           <SidebarItem.Root href="#">
             <SidebarItem.Icon><Users /></SidebarItem.Icon>
             <SidebarItem.Label>Clientes</SidebarItem.Label>
+          </SidebarItem.Root>
+          <SidebarItem.Root href="#" disabled>
+            <SidebarItem.Icon><Settings /></SidebarItem.Icon>
+            <SidebarItem.Label>Configurações</SidebarItem.Label>
           </SidebarItem.Root>
         </div>
       </Section>

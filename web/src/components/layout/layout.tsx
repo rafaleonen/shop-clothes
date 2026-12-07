@@ -1,6 +1,6 @@
 import { User } from "lucide-react";
 import { useState } from "react";
-import { Outlet, useMatches, useNavigate, Link } from "react-router";
+import { Link, Outlet, useMatches, useNavigate } from "react-router";
 import { cn } from "../../shared/lib/tv";
 import { Button, CartIndicator, NavLink, Select } from "../../shared/ui";
 import { useRouterLink } from "./use-router-link";
@@ -54,10 +54,11 @@ function Header({ overlay }: { overlay: boolean }) {
         overlay && "absolute inset-x-0 top-0 z-10 border-transparent",
       )}
     >
-      <Link aria-current="page" className="cursor-pointer" to="/">
-        <span className="font-display text-[22px] font-bold tracking-[1px] text-fg">
-          SHOP LAB
-        </span>
+      <Link
+        to="/"
+        className="font-display text-[22px] font-bold tracking-[1px] text-fg outline-none focus-visible:underline"
+      >
+        SHOP LAB
       </Link>
 
       <nav aria-label="Principal" className="flex gap-10">

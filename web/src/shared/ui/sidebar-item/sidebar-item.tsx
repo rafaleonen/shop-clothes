@@ -1,12 +1,12 @@
 import { createContext, use, type ComponentProps } from "react";
 import { tv } from "../../lib/tv";
-import { Link, type LinkProps } from "react-router";
 
 const sidebarItem = tv({
   slots: {
     root: [
       "flex w-52 cursor-pointer items-center gap-3 rounded px-3 py-2.5 transition-colors outline-none",
       "focus-visible:ring-2 focus-visible:ring-accent/60",
+      "aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent",
     ],
     icon: "inline-flex size-[18px] shrink-0 [&>svg]:size-full",
     label: "font-sans text-sm",
@@ -30,18 +30,30 @@ const sidebarItem = tv({
 
 const ActiveContext = createContext(false);
 
-type SidebarItemRootProps = LinkProps & { active?: boolean };
+type SidebarItemRootProps = ComponentProps<"a"> & {
+  active?: boolean;
+  /** Item indisponível: sem navegação, fora da ordem de foco e anunciado como desabilitado. */
+  disabled?: boolean;
+};
 
 function SidebarItemRoot({
   active = false,
+  disabled = false,
   className,
+  href,
+  onClick,
   ...props
 }: SidebarItemRootProps) {
+  const isActive = active && !disabled;
   return (
-    <ActiveContext value={active}>
-      <Link
-        aria-current={active ? "page" : undefined}
-        className={sidebarItem({ active }).root({ className })}
+    <ActiveContext value={isActive}>
+      <a
+        role={disabled ? "link" : undefined}
+        aria-disabled={disabled || undefined}
+        aria-current={isActive ? "page" : undefined}
+        href={disabled ? undefined : href}
+        onClick={disabled ? undefined : onClick}
+        className={sidebarItem({ active: isActive }).root({ className })}
         {...props}
       />
     </ActiveContext>
