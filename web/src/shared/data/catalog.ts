@@ -4,6 +4,7 @@ export type Product = {
   id: string;
   name: string;
   category: ProductCategory;
+  /** Preço em centavos (R$ 149,00 = 14900). */
   price: number;
   colors: number;
   /** Nome do arquivo em `shared/assets/products/`. */
@@ -21,7 +22,7 @@ export const products: Product[] = [
     "id": "camiseta-oversized-pulse",
     "name": "Camiseta Oversized Pulse",
     "category": "camisetas",
-    "price": 149,
+    "price": 14900,
     "colors": 3,
     "image": "camiseta-oversized-pulse.webp"
   },
@@ -29,7 +30,7 @@ export const products: Product[] = [
     "id": "calca-cargo-orbit",
     "name": "Calça Cargo Orbit",
     "category": "calcas",
-    "price": 329,
+    "price": 32900,
     "colors": 3,
     "image": "calca-cargo-orbit.webp"
   },
@@ -37,7 +38,7 @@ export const products: Product[] = [
     "id": "tenis-volt-runner",
     "name": "Tênis Volt Runner",
     "category": "tenis",
-    "price": 699,
+    "price": 69900,
     "colors": 3,
     "image": "tenis-volt-runner.webp"
   },
@@ -45,7 +46,7 @@ export const products: Product[] = [
     "id": "camiseta-neon-grid",
     "name": "Camiseta Neon Grid",
     "category": "camisetas",
-    "price": 169,
+    "price": 16900,
     "colors": 3,
     "image": "camiseta-neon-grid.webp"
   },
@@ -53,7 +54,7 @@ export const products: Product[] = [
     "id": "calca-jogger-drift",
     "name": "Calça Jogger Drift",
     "category": "calcas",
-    "price": 279,
+    "price": 27900,
     "colors": 3,
     "image": "calca-jogger-drift.webp"
   },
@@ -61,7 +62,7 @@ export const products: Product[] = [
     "id": "tenis-night-court",
     "name": "Tênis Night Court",
     "category": "tenis",
-    "price": 799,
+    "price": 79900,
     "colors": 3,
     "image": "tenis-night-court.webp"
   },
@@ -69,7 +70,7 @@ export const products: Product[] = [
     "id": "camiseta-essential",
     "name": "Camiseta Essential",
     "category": "camisetas",
-    "price": 119,
+    "price": 11900,
     "colors": 3,
     "image": "camiseta-essential.webp"
   },
@@ -77,7 +78,7 @@ export const products: Product[] = [
     "id": "tenis-halo-low",
     "name": "Tênis Halo Low",
     "category": "tenis",
-    "price": 589,
+    "price": 58900,
     "colors": 3,
     "image": "tenis-halo-low.webp"
   }

@@ -5,6 +5,7 @@ import {
   products,
   type ProductCategory,
 } from "../shared/data/catalog";
+import { formatPrice } from "../shared/lib/format";
 import { FilterChip, ProductCard } from "../shared/ui";
 
 type Filter = ProductCategory | "todos";
@@ -16,12 +17,6 @@ const filters: { value: Filter; label: string }[] = [
     label,
   })),
 ];
-
-const priceFormatter = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-  maximumFractionDigits: 0,
-});
 
 export function CatalogPage() {
   const [filter, setFilter] = useState<Filter>("todos");
@@ -73,7 +68,7 @@ export function CatalogPage() {
                   </ProductCard.Meta>
                 </ProductCard.Details>
                 <ProductCard.Price>
-                  {priceFormatter.format(product.price)}
+                  {formatPrice(product.price)}
                 </ProductCard.Price>
               </ProductCard.Info>
             </ProductCard.Root>

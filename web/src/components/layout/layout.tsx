@@ -1,6 +1,6 @@
 import { User } from "lucide-react";
 import { useState } from "react";
-import { Outlet, useMatches } from "react-router";
+import { Outlet, useMatches, useNavigate, Link } from "react-router";
 import { cn } from "../../shared/lib/tv";
 import { Button, CartIndicator, NavLink, Select } from "../../shared/ui";
 import { useRouterLink } from "./use-router-link";
@@ -8,7 +8,7 @@ import { useRouterLink } from "./use-router-link";
 const navItems = [
   { to: "/catalog", label: "Produtos" },
   { to: "/admin", label: "Painel administrativo", end: false },
-  { to: "/pedidos", label: "Pedidos" },
+  { to: "/orders", label: "Pedidos" },
 ];
 
 const users = ["Carlos (Admin)", "Maria (Cliente)", "Renato (Cliente)"];
@@ -34,6 +34,7 @@ function HeaderLink({
 }
 
 function Header({ overlay }: { overlay: boolean }) {
+  const navigate = useNavigate();
   const [selectedUser, setSelectedUser] = useState<string>("");
   const [loggedUser, setLoggedUser] = useState<string | null>(null);
 
@@ -53,9 +54,11 @@ function Header({ overlay }: { overlay: boolean }) {
         overlay && "absolute inset-x-0 top-0 z-10 border-transparent",
       )}
     >
-      <span className="font-display text-[22px] font-bold tracking-[1px] text-fg">
-        SHOP LAB
-      </span>
+      <Link aria-current="page" className="cursor-pointer" to="/">
+        <span className="font-display text-[22px] font-bold tracking-[1px] text-fg">
+          SHOP LAB
+        </span>
+      </Link>
 
       <nav aria-label="Principal" className="flex gap-10">
         {navItems.map((item) => (
@@ -64,7 +67,7 @@ function Header({ overlay }: { overlay: boolean }) {
       </nav>
 
       <div className="flex items-center gap-4">
-        <CartIndicator count={0} />
+        <CartIndicator count={0} onClick={() => navigate("/cart")} />
         <span aria-hidden className="h-6 w-px bg-white/15" />
         <Select.Root
           value={selectedUser}

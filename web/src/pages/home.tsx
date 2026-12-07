@@ -18,7 +18,7 @@ export function Home() {
         height={1230}
         fetchPriority="high"
         decoding="async"
-        className="absolute inset-y-0 left-1/2 -z-10 h-full w-full max-w-360 -translate-x-1/2 object-cover [mask-image:linear-gradient(to_right,transparent,black_12%,black_88%,transparent)]"
+        className="absolute inset-y-0 left-1/2 -z-10 h-full w-full max-w-360 -translate-x-1/2 object-cover mask-[linear-gradient(to_right,transparent,black_12%,black_88%,transparent)]"
       />
       {neonStreaks.map(({ color, width, top }) => (
         <span

@@ -28,6 +28,18 @@ const router = createBrowserRouter([
           Component: (await import("./pages/catalog")).CatalogPage,
         }),
       },
+      {
+        path: "/cart",
+        lazy: async () => ({
+          Component: (await import("./pages/cart")).CartPage,
+        }),
+      },
+      {
+        path: "/orders",
+        lazy: async () => ({
+          Component: (await import("./pages/orders")).OrdersPage,
+        }),
+      },
       notFoundRoute,
     ],
   },

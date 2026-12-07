@@ -1,0 +1,33 @@
+const priceFormatter = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+/** Converte centavos (inteiro) em reais com 2 casas: `117700` → `R$ 1.177,00`. */
+export function formatPrice(cents: number) {
+  return priceFormatter.format(cents / 100);
+}
+
+const dateFormatter = new Intl.DateTimeFormat("pt-BR", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+});
+
+const timeFormatter = new Intl.DateTimeFormat("pt-BR", {
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** `"2026-05-12T13:02:00"` → `12/05/2026`. */
+export function formatDate(isoDate: string) {
+  return dateFormatter.format(new Date(isoDate));
+}
+
+/** `"2026-05-12T13:02:00"` → `12/05/2026 às 13:02`. */
+export function formatDateTime(isoDate: string) {
+  const date = new Date(isoDate);
+  return `${dateFormatter.format(date)} às ${timeFormatter.format(date)}`;
+}
