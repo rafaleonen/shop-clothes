@@ -1,0 +1,24 @@
+{
+  "name": "server-node",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "tsx watch src/main/main.ts",
+    "build": "tsup src/main/main.ts --format esm",
+    "start": "node dist/main.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src test",
+    "test": "vitest run",
+    "arch": "depcruise src --config .dependency-cruiser.cjs",
+    "check": "pnpm typecheck && pnpm lint && pnpm arch && pnpm test"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.26.0",
+      "onFail": "download"
+    }
+  },
+  "packageManager": "pnpm@12.26.0",
+  "type": "module"
+}

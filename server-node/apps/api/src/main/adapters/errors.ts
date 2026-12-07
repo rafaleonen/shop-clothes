@@ -1,0 +1,36 @@
+import type { FastifyError } from "fastify";
+import type { App } from "@/main/types";
+import { DomainError } from "@/core/error";
+import { HttpError } from "@/presentation/errors/http-error";
+import {
+  handleDomainError,
+  handleHttpError,
+} from "@/presentation/errors/error-handler";
+
+export function registerErrors(app: App) {
+  app.setErrorHandler<FastifyError>((error, request, reply) => {
+    // Erro de domínio que escapou (ex.: lançado pelo repositório).
+    if (error instanceof DomainError) {
+      return handleDomainError(error, reply);
+    }
+
+    // Erro de http que escapou (ex: lançado pela camada http)
+    if (error instanceof HttpError) {
+      return handleHttpError(error, reply);
+    }
+
+    // Erro 4xx de plugin ou do próprio Fastify (rate limit, JSON inválido...).
+    if (error.statusCode && error.statusCode < 500) {
+      return reply.status(error.statusCode).send({
+        code: error.code,
+        message: error.message,
+      });
+    }
+
+    // Qualquer outra coisa é bug ou infra: loga completo, responde genérico.
+    request.log.error({ err: error }, "error not handled");
+    return reply
+      .status(500)
+      .send({ code: "INTERNAL_ERROR", message: "Internal Error." });
+  });
+}
