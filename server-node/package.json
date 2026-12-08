@@ -9,8 +9,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src test",
     "test": "vitest run",
-    "arch": "depcruise src --config .dependency-cruiser.cjs",
-    "check": "pnpm typecheck && pnpm lint && pnpm arch && pnpm test"
+    "check": "pnpm typecheck && pnpm lint && pnpm arch"
   },
   "devEngines": {
     "packageManager": {

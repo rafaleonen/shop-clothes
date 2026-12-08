@@ -4,15 +4,18 @@ import type { ProductName } from "@/domain/value-objects/product-name.vo";
 import { AggregateRoot } from "@/core/aggregate-root";
 
 export interface ProductProps {
+  categoryId: string;
   sku: Sku;
   name: ProductName;
   description: string;
   price: Money;
+  active: boolean; // inativo: continua no banco (pedidos antigos), mas não pode ser comprado
   createdAt: Date;
   updatedAt: Date;
 }
 
 export interface CreateProductProps {
+  categoryId: string; // a categoria precisa existir: o caso de uso confere antes
   sku: Sku;
   name: ProductName;
   description: string;
@@ -28,10 +31,12 @@ export class Product extends AggregateRoot<ProductProps> {
   // Não falha: nome, SKU e preço já chegam como value objects válidos.
   static create(id: string, props: CreateProductProps): Product {
     return new Product(id, {
+      categoryId: props.categoryId,
       sku: props.sku,
       name: props.name,
       description: props.description.trim(),
       price: props.price,
+      active: true,
       createdAt: props.now,
       updatedAt: props.now,
     });
@@ -39,6 +44,15 @@ export class Product extends AggregateRoot<ProductProps> {
 
   static restore(id: string, props: ProductProps): Product {
     return new Product(id, props);
+  }
+
+  get categoryId(): string {
+    return this.props.categoryId;
+  }
+
+  /** Move o produto para outra categoria (que o caso de uso já confirmou existir). */
+  changeCategory(categoryId: string): void {
+    this.props.categoryId = categoryId;
   }
 
   get sku(): Sku {
@@ -55,6 +69,20 @@ export class Product extends AggregateRoot<ProductProps> {
 
   get price(): Money {
     return this.props.price;
+  }
+
+  get isActive(): boolean {
+    return this.props.active;
+  }
+
+  /** Idempotente. */
+  activate(): void {
+    this.props.active = true;
+  }
+
+  /** Idempotente. Tira o produto de venda sem apagar o histórico. */
+  deactivate(): void {
+    this.props.active = false;
   }
 
   changePrice(newPrice: Money): void {

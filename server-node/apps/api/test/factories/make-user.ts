@@ -1,4 +1,5 @@
 import { User, type UserProps } from "@/domain/entities/user.entity";
+import { UserRoleEnum } from "@/domain/enums/user.enums";
 import { email, personName, phone } from "@test/helpers/value-objects";
 
 /**
@@ -13,6 +14,7 @@ export function makeUser(
   return User.restore(id, {
     name: personName("Maria Silva"),
     email: email("maria@example.com"),
+    role: UserRoleEnum.Customer,
     passwordHash: "hashed-password",
     phone: phone("11987654321"),
     createdAt: now,

@@ -42,7 +42,11 @@ describe("StockItem", () => {
 
       expect(item.id).toBe("prod-1");
       expect(item.productId).toBe("prod-1");
-      expect(snapshot(item)).toEqual({ onHand: 10, reserved: 0, available: 10 });
+      expect(snapshot(item)).toEqual({
+        onHand: 10,
+        reserved: 0,
+        available: 10,
+      });
       expect(item.version).toBe(0);
       expect(item.pullMovements()).toEqual([]);
     });
@@ -84,7 +88,11 @@ describe("StockItem", () => {
     it("permite reservar exatamente todo o disponível", () => {
       const item = stock(10, 4);
       expectRight(item.reserve("order-1", qty(6), T1));
-      expect(snapshot(item)).toEqual({ onHand: 10, reserved: 10, available: 0 });
+      expect(snapshot(item)).toEqual({
+        onHand: 10,
+        reserved: 10,
+        available: 0,
+      });
     });
 
     it("retorna InsufficientStockError se não houver disponível", () => {
@@ -169,11 +177,15 @@ describe("StockItem", () => {
   });
 
   describe("restock", () => {
-    it("aumenta o físico e registra ADJUST positivo sem pedido", () => {
+    it("aumenta o físico e registra RESTOCK positivo sem pedido", () => {
       const item = stock(10, 4);
       item.restock(qty(5), T1);
 
-      expect(snapshot(item)).toEqual({ onHand: 15, reserved: 4, available: 11 });
+      expect(snapshot(item)).toEqual({
+        onHand: 15,
+        reserved: 4,
+        available: 11,
+      });
       expect(item.pullMovements()).toEqual([
         {
           productId: "prod-1",

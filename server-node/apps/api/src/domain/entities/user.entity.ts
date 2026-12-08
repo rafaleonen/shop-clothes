@@ -2,10 +2,12 @@ import { AggregateRoot } from "@/core/aggregate-root";
 import type { Email } from "../value-objects/email.vo";
 import type { Phone } from "../value-objects/phone.vo";
 import type { PersonName } from "../value-objects/person-name.vo";
+import { UserRoleEnum, type UserRole } from "../enums/user.enums";
 
 export interface UserProps {
   name: PersonName;
   email: Email;
+  role: UserRole;
   passwordHash: string;
   phone: Phone | null;
   createdAt: Date;
@@ -15,6 +17,7 @@ export interface UserProps {
 export interface CreateUserProps {
   name: PersonName;
   email: Email;
+  role?: UserRole;
   passwordHash: string;
   phone: Phone | null;
   now: Date;
@@ -31,6 +34,7 @@ export class User extends AggregateRoot<UserProps> {
       name: props.name,
       email: props.email,
       phone: props.phone,
+      role: props.role ?? UserRoleEnum.Customer, // cadastro comum é cliente
       passwordHash: props.passwordHash,
       createdAt: props.now,
       updatedAt: props.now,
@@ -41,6 +45,10 @@ export class User extends AggregateRoot<UserProps> {
     return new User(id, props);
   }
 
+  get name(): PersonName {
+    return this.props.name;
+  }
+
   get email(): Email {
     return this.props.email;
   }
@@ -49,8 +57,8 @@ export class User extends AggregateRoot<UserProps> {
     return this.props.passwordHash;
   }
 
-  get name(): PersonName {
-    return this.props.name;
+  get role(): UserRole {
+    return this.props.role;
   }
 
   get createdAt(): Date {

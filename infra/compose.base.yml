@@ -1,0 +1,114 @@
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: shop
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d shop"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Aplica contracts/db/migrations e termina. As apis devem depender dele com
+  # `condition: service_completed_successfully`, para nunca subir com schema velho.
+  migrate:
+    build: ./migrate
+    command: ["migrate", "--config", "/db/tern.conf", "--migrations", "/db/migrations"]
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: shop
+      PGUSER: app
+      PGPASSWORD: app
+    volumes:
+      - ../contracts/db:/db:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Dados de desenvolvimento. Fica fora do `up` (profile): rode sob demanda com
+  #   docker compose -p ecommerce -f infra/compose.base.yml run --rm seed
+  seed:
+    image: postgres:17 # só pelo psql
+    profiles: ["tools"]
+    command: ["psql", "-f", "/db/seed.sql"]
+    environment:
+      PGHOST: postgres
+      PGDATABASE: shop
+      PGUSER: app
+      PGPASSWORD: app
+    volumes:
+      - ../contracts/db:/db:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  redis:
+    image: redis:7
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    ports: ["5672:5672", "15672:15672"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 20s # o RabbitMQ demora um pouco para subir
+
+  otel-lgtm:
+    image: grafana/otel-lgtm
+    ports: ["3001:3000", "4317:4317", "4318:4318"]
+
+  mailpit:
+    image: axllent/mailpit
+    ports:
+      - "1025:1025" # SMTP: o notifications envia aqui
+      - "8025:8025" # caixa de entrada web
+
+  ntfy:
+    image: binwiederhier/ntfy
+    command: serve
+    ports:
+      - "8090:80" # web + API
+    environment:
+      NTFY_BASE_URL: http://localhost:8090 # links gerados apontam para o endereço certo
+      NTFY_CACHE_FILE: /var/cache/ntfy/cache.db # histórico em disco, não só em memória
+      NTFY_CACHE_DURATION: 24h
+    volumes:
+      - ntfycache:/var/cache/ntfy
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "wget -q --tries=1 http://localhost:80/v1/health -O - | grep -Eo '\"healthy\"\\s*:\\s*true' || exit 1",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  ntfy-phones: # Assina os tópicos dos telefones dos usuários do seed (contracts/db/seed.sql)
+    image: binwiederhier/ntfy
+    command: >
+      subscribe
+      http://ntfy/phone-5511900000001,phone-5511900000002,phone-5511900000003,phone-5511900000004
+    depends_on:
+      ntfy:
+        condition: service_healthy
+    restart: unless-stopped # se o ntfy reiniciar, ele volta a assinar
+
+volumes:
+  pgdata:
+  ntfycache:

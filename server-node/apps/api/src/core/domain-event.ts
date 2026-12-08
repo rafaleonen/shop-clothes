@@ -15,7 +15,11 @@ export interface DomainEvent {
 }
 
 /**
- * Base opcional que preenche eventId e occurredAt.
+ * Base opcional que preenche o eventId.
+ *
+ * O `occurredAt` vem de fora (o mesmo `now` que o método do agregado recebeu),
+ * nunca `new Date()` aqui dentro: assim o evento é determinístico nos testes e
+ * a data do evento é a mesma gravada no agregado.
  *
  * O `name` é declarado à mão em cada evento, e não com `this.constructor.name`,
  * porque minificadores e bundlers renomeiam classes. O nome vai para o banco
@@ -23,8 +27,10 @@ export interface DomainEvent {
  */
 export abstract class BaseDomainEvent implements DomainEvent {
   readonly eventId: string = randomUUID();
-  readonly occurredAt: Date = new Date();
   abstract readonly name: string;
 
-  protected constructor(readonly aggregateId: string) {}
+  protected constructor(
+    readonly aggregateId: string,
+    readonly occurredAt: Date,
+  ) {}
 }

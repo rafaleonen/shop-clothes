@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { type OrderStatus, OrderStatusEnum, canTransition } from "./order.enums";
+import {
+  type OrderStatus,
+  OrderStatusEnum,
+  canTransition,
+} from "./order.enums";
 
 const ALL = Object.values(OrderStatusEnum) as OrderStatus[];
 
@@ -9,6 +13,8 @@ const ALLOWED: readonly [OrderStatus, OrderStatus][] = [
   [OrderStatusEnum.Pending, OrderStatusEnum.PaymentFailed],
   [OrderStatusEnum.Paid, OrderStatusEnum.Shipped],
   [OrderStatusEnum.Shipped, OrderStatusEnum.Delivered],
+  [OrderStatusEnum.Shipped, OrderStatusEnum.DeliveryFailed],
+  [OrderStatusEnum.DeliveryFailed, OrderStatusEnum.Refunded],
 ];
 
 const isAllowed = (from: OrderStatus, to: OrderStatus) =>
@@ -23,11 +29,13 @@ const FORBIDDEN = ALL.flatMap((from) =>
 describe("OrderStatusEnum", () => {
   it("tem os valores persistidos esperados", () => {
     expect(ALL).toEqual([
-      "pending",
-      "paid",
-      "payment_failed",
-      "shipped",
-      "delivered",
+      "PENDING",
+      "PAID",
+      "PAYMENT_FAILED",
+      "SHIPPED",
+      "DELIVERED",
+      "DELIVERY_FAILED",
+      "REFUNDED",
     ]);
   });
 });
@@ -41,10 +49,11 @@ describe("canTransition", () => {
     expect(canTransition(from, to)).toBe(false);
   });
 
-  it.each([OrderStatusEnum.PaymentFailed, OrderStatusEnum.Delivered])(
-    "%s é terminal",
-    (from) => {
-      expect(ALL.some((to) => canTransition(from, to))).toBe(false);
-    },
-  );
+  it.each([
+    OrderStatusEnum.PaymentFailed,
+    OrderStatusEnum.Delivered,
+    OrderStatusEnum.Refunded,
+  ])("%s é terminal", (from) => {
+    expect(ALL.some((to) => canTransition(from, to))).toBe(false);
+  });
 });

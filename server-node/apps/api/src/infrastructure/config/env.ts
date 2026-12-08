@@ -10,6 +10,12 @@ const envSchema = z.object({
     .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
     .default("info"),
   CORS_ORIGINS: z.string().default("*"), // lista separada por vírgula
+  REDIS_URL: z.url().default("redis://localhost:6379"),
+  CART_TTL_SECONDS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(60 * 60 * 24 * 7), // 7 dias sem mexer no carrinho e ele expira
 });
 
 export type Config = z.infer<typeof envSchema>;

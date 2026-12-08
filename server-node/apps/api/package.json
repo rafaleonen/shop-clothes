@@ -12,7 +12,6 @@
     "test:all": "vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "arch": "depcruise src --config .dependency-cruiser.cjs",
     "check": "pnpm typecheck && pnpm lint && pnpm arch && pnpm test",
     "lint:fix": "eslint . --fix"
   },
@@ -21,8 +20,8 @@
     "@fastify/cors": "^11.4.3",
     "@fastify/helmet": "^13.2.1",
     "@fastify/swagger": "^9.9.5",
+    "@node-rs/argon2": "^2.2.2",
     "@scalar/fastify-api-reference": "^1.87.0",
-    "argon2": "^0.45.2",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.8",
     "fastify-plugin": "^6.0.1",
@@ -31,10 +30,12 @@
     "jose": "^6.3.0",
     "pino": "^10.4.0",
     "postgres": "^4.2.0",
+    "uuid": "^14.0.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@testcontainers/redis": "^12.2.2",
     "@types/node": "^26.6.11",
     "@types/pg": "^8.23.1",
     "@typescript/native": "npm:typescript@^7.0.2",

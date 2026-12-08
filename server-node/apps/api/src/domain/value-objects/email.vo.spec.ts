@@ -19,7 +19,11 @@ describe("Email", () => {
     it.each([
       ["maiúsculas", "Rafael@Example.COM", "rafael@example.com"],
       ["espaços nas pontas", "  rafael@example.com ", "rafael@example.com"],
-      ["maiúsculas e whitespace", "\tRAFAEL@EXAMPLE.COM\n", "rafael@example.com"],
+      [
+        "maiúsculas e whitespace",
+        "\tRAFAEL@EXAMPLE.COM\n",
+        "rafael@example.com",
+      ],
     ])("normaliza %s", (_, raw, expected) => {
       expect(expectRight(Email.create(raw)).value).toBe(expected);
     });
@@ -77,8 +81,9 @@ describe("Email", () => {
 
   describe("equals", () => {
     it("é igual quando o valor normalizado é igual", () => {
-      expect(email("RAFAEL@example.com ").equals(email("rafael@example.com")))
-        .toBe(true);
+      expect(
+        email("RAFAEL@example.com ").equals(email("rafael@example.com")),
+      ).toBe(true);
     });
 
     it("é diferente quando os valores diferem", () => {

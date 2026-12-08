@@ -2,12 +2,7 @@ import {
   OrderItem,
   type OrderItemProps,
 } from "@/domain/entities/order-item.entity";
-import {
-  money,
-  productName,
-  quantity,
-  sku,
-} from "@test/helpers/value-objects";
+import { money, productName, quantity, sku } from "@test/helpers/value-objects";
 
 /**
  * Item de pedido já existente (via restore). Sobrescreva só o que o teste precisa.

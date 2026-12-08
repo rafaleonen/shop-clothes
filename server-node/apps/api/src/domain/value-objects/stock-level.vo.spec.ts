@@ -22,7 +22,10 @@ describe("StockLevel", () => {
     ])("rejeita %s", (_, value) => {
       const error = expectLeft(StockLevel.of(value));
       expect(error).toBeInstanceOf(InvalidValueError);
-      expect(error).toMatchObject({ field: "StockLevel", code: "invalid_value" });
+      expect(error).toMatchObject({
+        field: "StockLevel",
+        code: "invalid_value",
+      });
     });
   });
 

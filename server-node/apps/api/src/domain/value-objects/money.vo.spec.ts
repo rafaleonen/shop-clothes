@@ -106,9 +106,9 @@ describe("Money", () => {
     });
 
     it("lança RangeError se o resultado ultrapassar o inteiro seguro (bug, não regra)", () => {
-      expect(() =>
-        money(Number.MAX_SAFE_INTEGER).multiply(qty(2)),
-      ).toThrow(RangeError);
+      expect(() => money(Number.MAX_SAFE_INTEGER).multiply(qty(2))).toThrow(
+        RangeError,
+      );
     });
   });
 

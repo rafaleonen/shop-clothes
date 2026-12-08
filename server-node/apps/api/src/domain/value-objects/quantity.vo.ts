@@ -30,6 +30,11 @@ export class Quantity extends ValueObject<QuantityProps> {
     return right(new Quantity({ value }));
   }
 
+  /** Reconstrói a partir do banco/Redis, sem validar. Só o mapper de persistência e os testes usam. */
+  static restore(value: number): Quantity {
+    return new Quantity({ value });
+  }
+
   get value(): number {
     return this.props.value;
   }

@@ -11,10 +11,12 @@ export function makeProduct(
 ): Product {
   const now = new Date("2026-01-01T10:00:00Z");
   return Product.restore(id, {
+    categoryId: "category-1",
     sku: sku("CAM-001"),
     name: productName("Camiseta Básica"),
     description: "Camiseta de algodão",
     price: money(4990),
+    active: true,
     createdAt: now,
     updatedAt: now,
     ...override,

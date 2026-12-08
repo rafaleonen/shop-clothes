@@ -1,5 +1,6 @@
 import { Order, type OrderProps } from "@/domain/entities/order.entity";
 import { OrderStatusEnum } from "@/domain/enums/order.enums";
+import { cardLast4 } from "@test/helpers/value-objects";
 import { makeOrderLines } from "./make-order-lines";
 
 /**
@@ -13,15 +14,20 @@ export function makeOrder(
 ): Order {
   return Order.restore(id, {
     userId: "user-1",
+    cardLast4: cardLast4("0001"),
     status: OrderStatusEnum.Pending,
     lines: makeOrderLines(),
+
     paymentReference: null,
+    refundReference: null,
     failureReason: null,
     placedAt: new Date("2026-01-01T10:00:00Z"),
     paidAt: null,
     failedAt: null,
     shippedAt: null,
     deliveredAt: null,
+    deliveryFailedAt: null,
+    refundedAt: null,
     version: 0,
     ...override,
   });

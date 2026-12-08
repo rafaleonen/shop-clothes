@@ -8,7 +8,12 @@ import {
   EmptyOrderError,
 } from "../errors/order.errors";
 
-const item = (productId: string, cents: number, qty: number, id = `item-${productId}`) =>
+const item = (
+  productId: string,
+  cents: number,
+  qty: number,
+  id = `item-${productId}`,
+) =>
   makeOrderItem(
     { productId, unitPrice: money(cents), quantity: quantity(qty) },
     id,

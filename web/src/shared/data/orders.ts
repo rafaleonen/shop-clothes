@@ -32,6 +32,8 @@ export type Order = {
   createdAt: string;
   /** Frete em centavos (0 = grátis). */
   shipping: number;
+  /** Últimos 4 dígitos do cartão usado (cartões de teste do payment: 0001 a 0004). */
+  cardLast4: string;
   items: OrderItem[];
   /** Eventos já ocorridos, em ordem cronológica. */
   events: OrderEvent[];
@@ -44,6 +46,7 @@ export const orders: Order[] = [
     "status": "entregue",
     "createdAt": "2026-05-12T13:02:00",
     "shipping": 0,
+    "cardLast4": "0001",
     "items": [
       { "productId": "tenis-volt-runner", "color": "Branco/Roxo", "size": "42", "quantity": 1, "unitPrice": 69900 },
       { "productId": "camiseta-oversized-pulse", "color": "Preto", "size": "G", "quantity": 2, "unitPrice": 14900 }
@@ -62,6 +65,7 @@ export const orders: Order[] = [
     "status": "pendente",
     "createdAt": "2026-12-06T10:24:00",
     "shipping": 0,
+    "cardLast4": "0003",
     "items": [
       { "productId": "calca-cargo-orbit", "color": "Preto", "size": "40", "quantity": 1, "unitPrice": 32900 }
     ],
@@ -76,6 +80,7 @@ export const orders: Order[] = [
     "status": "enviado",
     "createdAt": "2026-12-04T19:42:00",
     "shipping": 0,
+    "cardLast4": "0001",
     "items": [
       { "productId": "camiseta-neon-grid", "color": "Preto", "size": "M", "quantity": 1, "unitPrice": 16900 }
     ],
@@ -92,6 +97,7 @@ export const orders: Order[] = [
     "status": "entregue",
     "createdAt": "2026-04-21T15:30:00",
     "shipping": 0,
+    "cardLast4": "0001",
     "items": [
       { "productId": "tenis-night-court", "color": "Preto", "size": "41", "quantity": 1, "unitPrice": 79900 },
       { "productId": "calca-jogger-drift", "color": "Grafite", "size": "42", "quantity": 1, "unitPrice": 29900 }

@@ -1,7 +1,7 @@
 import { describe, it, expect, afterAll } from "vitest";
 import pino from "pino";
 import { buildApp } from "@/main/app";
-import { loadConfig } from "@/main/config/env";
+import { loadConfig } from "@/infrastructure/config/env";
 
 describe("GET /health", () => {
   const config = loadConfig({ NODE_ENV: "test", LOG_LEVEL: "silent" });

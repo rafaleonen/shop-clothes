@@ -63,4 +63,3 @@ export class StockLevel extends ValueObject<StockLevelProps> {
     return result.value;
   }
 }
-

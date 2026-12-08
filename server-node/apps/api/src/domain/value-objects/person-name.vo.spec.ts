@@ -17,7 +17,10 @@ describe("PersonName", () => {
     ])("rejeita %s", (_, raw) => {
       const error = expectLeft(PersonName.of(raw));
       expect(error).toBeInstanceOf(InvalidValueError);
-      expect(error).toMatchObject({ field: "PersonName", code: "invalid_value" });
+      expect(error).toMatchObject({
+        field: "PersonName",
+        code: "invalid_value",
+      });
     });
   });
 

@@ -8,7 +8,7 @@ import {
   type ZodTypeProvider,
 } from "fastify-type-provider-zod";
 import type { Logger as PinoInstance } from "pino";
-import type { Config } from "./config/env";
+import type { Config } from "@/infrastructure/config/env";
 import { registerErrors } from "./adapters/errors";
 import { registerDocs } from "./adapters/docs";
 import { registerRoutes } from "./adapters/routes";

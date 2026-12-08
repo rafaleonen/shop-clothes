@@ -54,6 +54,13 @@ describe("Quantity", () => {
     });
   });
 
+  describe("restore", () => {
+    it("reconstrói com o valor guardado, sem validar", () => {
+      expect(Quantity.restore(3).value).toBe(3);
+      expect(Quantity.restore(3).equals(quantity(3))).toBe(true);
+    });
+  });
+
   describe("equals", () => {
     it("é igual quando os valores são iguais", () => {
       expect(quantity(2).equals(quantity(2))).toBe(true);
