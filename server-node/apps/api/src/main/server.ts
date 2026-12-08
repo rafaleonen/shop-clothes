@@ -47,7 +47,8 @@ async function main(): Promise<void> {
   });
 }
 
-main().catch((err) => {
-  console.error("Falha ao iniciar", err); // aqui o logger pode nem existir ainda
+main().catch((err: unknown) => {
+  // eslint-disable-next-line no-console -- aqui o logger pode nem existir ainda
+  console.error("Falha ao iniciar", err);
   process.exit(1);
 });

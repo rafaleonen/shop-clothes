@@ -1,20 +1,13 @@
 import { DomainError } from "@/core/error";
 
-export class NotFoundError extends DomainError {
-  readonly code = "NOT_FOUND";
-
-  constructor(resource: string) {
-    super(`${resource} not found.`);
-  }
-}
-
-export class InvalidArgumentError extends DomainError {
-  readonly code = "INVALID_ARGUMENT";
+export class InvalidValueError extends DomainError {
+  readonly code = "invalid_value";
+  readonly kind = "validation" as const;
 
   constructor(
-    message: string,
-    readonly field?: string,
+    readonly field: string,
+    reason: string,
   ) {
-    super(message);
+    super(`${field} inválido: ${reason}`);
   }
 }
