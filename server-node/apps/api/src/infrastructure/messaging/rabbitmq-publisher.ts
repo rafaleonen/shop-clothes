@@ -4,6 +4,7 @@ import type {
   OutboundMessage,
 } from "@/application/ports/event-publisher";
 import { asError, toPublishArgs } from "./amqp-message";
+import { tracePublish } from "./messaging-telemetry";
 import type { RabbitMqParticipant } from "./rabbitmq-connection";
 import { assertExchanges } from "./topology";
 
@@ -28,6 +29,14 @@ export class RabbitMqPublisher implements EventPublisher, RabbitMqParticipant {
   }
 
   async publish(message: OutboundMessage): Promise<void> {
+    // O span de publicação é filho do traceparent gravado no outbox (a requisição de origem),
+    // e o traceparent da mensagem passa a ser o deste span.
+    await tracePublish(message, (headers) =>
+      this.publishOnChannel({ ...message, headers }),
+    );
+  }
+
+  private async publishOnChannel(message: OutboundMessage): Promise<void> {
     const channel = this.channel;
     if (!channel) {
       // Desconectado (reconectando). O relay deixa a mensagem no outbox e tenta depois.

@@ -10,6 +10,8 @@ API HTTP do ecommerce (Fastify + Zod + Drizzle), dona do Postgres: catálogo, ca
 | [`docs/DOMAIN.md`](./docs/DOMAIN.md) | Ao mexer em `src/domain` ou `src/core` (VOs, entidades, eventos, erros, repositórios, `Either`) |
 | [`docs/TESTING.md`](./docs/TESTING.md) | Ao escrever ou alterar testes |
 | [`src/infrastructure/persistence/README.md`](./src/infrastructure/persistence/README.md) | Ao mexer em banco: schema (drizzle-kit pull), mappers, repositórios, `UnitOfWork` e repositórios em memória |
+| [`src/infrastructure/telemetry/README.md`](./src/infrastructure/telemetry/README.md) | Ao mexer em observabilidade: SDK do OpenTelemetry, traces, métricas, logs com `trace_id`, propagação pelo outbox/RabbitMQ e onde ver no Grafana |
+| [`src/infrastructure/messaging/README.md`](./src/infrastructure/messaging/README.md) | Ao mexer em RabbitMQ: topologia, publicação via outbox, consumers, retry/DLQ, idempotência e ordem de boot/shutdown |
 
 ## Comandos
 

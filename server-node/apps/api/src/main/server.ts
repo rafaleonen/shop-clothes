@@ -1,4 +1,5 @@
 import { loadConfig } from "@/infrastructure/config/env";
+import { shutdownTelemetry } from "@/infrastructure/telemetry/telemetry-lifecycle";
 import { buildApp } from "./app";
 import { createContainer } from "./composition-root";
 
@@ -23,6 +24,8 @@ async function main(): Promise<void> {
       // 3. Para o relay do outbox e fecha as conexões (pg, rabbit, redis).
       await container.close();
       logger.info("shutdown.completed");
+      // 4. Por último: envia os spans, métricas e logs que ainda estão no buffer (inclusive os acima).
+      await shutdownTelemetry();
       process.exit(0);
     } catch (err) {
       logger.error("shutdown.failed", { err });

@@ -49,6 +49,7 @@ Declarar uma fila que já existe com outros argumentos falha (`PRECONDITION_FAIL
 | Fila               | Ouve         | Dono |
 | ------------------ | ------------ | ---- |
 | `api.best-sellers` | `order.paid` | api (ranking de mais vendidos no Redis) |
+| `api.stock-release` | `order.payment_failed` | api (compensação da saga: libera o estoque reservado) |
 
 ## Processamento
 

@@ -44,10 +44,8 @@ export class InMemoryUnitOfWork implements UnitOfWork {
   rollbacks = 0;
 
   constructor(repositories: Partial<Repositories> = {}) {
-    const categories =
-      repositories.categories ?? new InMemoryCategoryRepository();
     this.repositories = {
-      categories,
+      categories: repositories.categories ?? new InMemoryCategoryRepository(),
       products: repositories.products ?? new InMemoryProductRepository(),
       orders: repositories.orders ?? new InMemoryOrderRepository(),
       stock: repositories.stock ?? new InMemoryStockRepository(),

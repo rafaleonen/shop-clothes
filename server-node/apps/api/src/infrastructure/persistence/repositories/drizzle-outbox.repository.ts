@@ -4,6 +4,7 @@ import type {
   OutboxMessage,
   OutboxRepository,
 } from "@/application/ports/outbox";
+import { currentTraceHeaders } from "@/infrastructure/telemetry/trace-context";
 import type { DB } from "../client";
 import { outboxMessages } from "../drizzle/schema";
 import { OutboxMapper } from "../mappers/outbox.mapper";
@@ -18,11 +19,15 @@ export class DrizzleOutboxRepository implements OutboxRepository {
   ): Promise<void> {
     if (events.length === 0) return;
 
+    // O contexto de trace ativo (a requisição que gerou o evento) vai junto: o relay publica
+    // depois, fora da requisição, e usa este traceparent como pai. Headers explícitos ganham.
+    const withTrace = { ...currentTraceHeaders(), ...headers };
+
     await this.db
       .insert(outboxMessages)
       .values(
         events.map((event) =>
-          OutboxMapper.fromEvent(aggregateType, event, headers),
+          OutboxMapper.fromEvent(aggregateType, event, withTrace),
         ),
       );
   }

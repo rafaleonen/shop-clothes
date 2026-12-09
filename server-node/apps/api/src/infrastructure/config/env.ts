@@ -30,6 +30,39 @@ const envSchema = z.object({
 
 export type Config = z.infer<typeof envSchema>;
 
+/**
+ * Telemetria (OpenTelemetry). Lida à parte, em main/instrumentation.ts, porque o SDK precisa
+ * subir ANTES de qualquer outro módulo (e, portanto, antes do loadConfig do server.ts).
+ *
+ * Só o que o código usa diretamente. O resto segue as variáveis padrão do OpenTelemetry, lidas
+ * pelo próprio SDK: OTEL_EXPORTER_OTLP_ENDPOINT (padrão http://localhost:4318, o otel-lgtm),
+ * OTEL_TRACES_SAMPLER, OTEL_RESOURCE_ATTRIBUTES, OTEL_LOG_LEVEL...
+ */
+const telemetryEnvSchema = z.object({
+  NODE_ENV: envSchema.shape.NODE_ENV,
+  // "true" desliga tudo (ex.: rodar sem o otel-lgtm de pé). É a variável padrão do OTel.
+  OTEL_SDK_DISABLED: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
+  // De quanto em quanto tempo as métricas são enviadas. O padrão do OTel (60 s) é lento para estudo.
+  OTEL_METRIC_EXPORT_INTERVAL: z.coerce.number().int().positive().default(15_000),
+});
+
+export type TelemetryConfig = z.infer<typeof telemetryEnvSchema>;
+
+export function loadTelemetryConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): TelemetryConfig {
+  const parsed = telemetryEnvSchema.safeParse(env);
+  if (!parsed.success) {
+    throw new Error(
+      `Variáveis de telemetria inválidas: ${JSON.stringify(parsed.error.issues)}`,
+    );
+  }
+  return parsed.data;
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const parsed = envSchema.safeParse(env);
   if (!parsed.success) {

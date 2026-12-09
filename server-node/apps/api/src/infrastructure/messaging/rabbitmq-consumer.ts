@@ -8,6 +8,7 @@ import {
   toRetryPublishOptions,
 } from "./amqp-message";
 import type { MessageHandler } from "./incoming-message";
+import { ConsumerTelemetry, type ProcessResult } from "./messaging-telemetry";
 import type { RabbitMqParticipant } from "./rabbitmq-connection";
 import {
   assertQueueTopology,
@@ -42,13 +43,16 @@ export class RabbitMqConsumer implements RabbitMqParticipant {
   private inFlight = 0;
   private stopping = false;
   private drained: (() => void) | null = null;
+  private readonly telemetry: ConsumerTelemetry;
 
   constructor(
     private readonly definition: QueueDefinition,
     private readonly handler: MessageHandler,
     private readonly options: RabbitMqConsumerOptions,
     private readonly logger: Logger,
-  ) {}
+  ) {
+    this.telemetry = new ConsumerTelemetry(definition.queue);
+  }
 
   get queue(): string {
     return this.definition.queue;
@@ -117,14 +121,31 @@ export class RabbitMqConsumer implements RabbitMqParticipant {
     });
 
     try {
-      const parsed = toIncomingMessage(msg);
-      if (parsed.isLeft()) throw parsed.value;
+      // Span CONSUMER filho do traceparent da mensagem; os logs abaixo saem com trace_id.
+      await this.telemetry.process(
+        {
+          messageId: msg.properties.messageId,
+          routingKey: msg.fields.routingKey,
+          headers: msg.properties.headers,
+          retryCount: retryCountOf(msg),
+        },
+        async (): Promise<ProcessResult> => {
+          try {
+            const parsed = toIncomingMessage(msg);
+            if (parsed.isLeft()) throw parsed.value;
 
-      await this.handler.handle(parsed.value);
-      channel.ack(msg);
-      log.debug("rabbitmq.message_processed");
-    } catch (err) {
-      await this.onFailure(channel, msg, err, log);
+            await this.handler.handle(parsed.value);
+            channel.ack(msg);
+            log.debug("rabbitmq.message_processed");
+            return { outcome: "ack" };
+          } catch (err) {
+            return {
+              outcome: await this.onFailure(channel, msg, err, log),
+              error: err,
+            };
+          }
+        },
+      );
     } finally {
       this.inFlight--;
       if (this.inFlight === 0 && this.drained) this.drained();
@@ -136,7 +157,7 @@ export class RabbitMqConsumer implements RabbitMqParticipant {
     msg: ConsumeMessage,
     err: unknown,
     log: Logger,
-  ): Promise<void> {
+  ): Promise<ProcessResult["outcome"]> {
     const decision = decideOnFailure(
       err,
       retryCountOf(msg),
@@ -153,12 +174,14 @@ export class RabbitMqConsumer implements RabbitMqParticipant {
           maxRetries: this.options.maxRetries,
           delayMs: this.options.retryDelayMs,
         });
+        return "retry";
       } else {
         channel.nack(msg, false, false); // → DLX → DLQ
         log.error("rabbitmq.message_dead_lettered", {
           err,
           reason: decision.reason,
         });
+        return "dead_letter";
       }
     } catch (channelErr) {
       // Canal caiu no meio: a mensagem não recebeu ack e volta sozinha na reconexão.
@@ -166,6 +189,7 @@ export class RabbitMqConsumer implements RabbitMqParticipant {
         err,
         channelErr,
       });
+      return "unsettled";
     }
   }
 

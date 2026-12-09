@@ -7,9 +7,9 @@ src/
 ├── core/            # shared kernel: AggregateRoot, Entity, ValueObject, DomainEvent, DomainError, Either
 ├── domain/          # entities/, value-objects/, enums/, errors/, events/, services/, repositories/ (portas)
 ├── application/     # casos de uso, DTOs e portas técnicas (Logger, EventPublisher, UnitOfWork, Clock, IdempotencyStore)
-├── infrastructure/  # adaptadores: persistence (Drizzle, mappers, UnitOfWork), messaging (outbox, relay), redis, logging (Pino), clock/id
+├── infrastructure/  # adaptadores: persistence (Drizzle, mappers, UnitOfWork), messaging (outbox, relay), redis, logging (Pino), telemetry (OpenTelemetry), clock/id
 ├── presentation/    # Fastify: controllers, routes, schemas Zod, plugins (JWT, request-context, erros), SSE
-└── main/            # main.ts (telemetria primeiro), app.ts, composition-root.ts (injeção manual)
+└── main/            # instrumentation.ts (telemetria primeiro, via --import), server.ts, app.ts, composition-root.ts (injeção manual)
 ```
 
 **Regra de dependência:** `core` não importa nada; `domain` → `core`; `application` → `domain`, `core`; `infrastructure` → `application`, `domain`, `core`; `presentation` → `application`, `core` (nunca `infrastructure`); `main` importa tudo.
@@ -31,4 +31,5 @@ src/
   - **Inbox:** consumers que escrevem no banco registram `(messageId, consumer)` na mesma `UnitOfWork` do efeito (`inbox.register`); `false` = duplicata, só `ack`.
   - Tradução entre o nosso formato e o do amqplib fica em funções puras (`amqp-message.ts`), testadas sem broker.
   - Shutdown: para os consumers (esperando as mensagens em processamento), fecha o Fastify, depois as conexões.
+- **Observabilidade (OpenTelemetry, `infrastructure/telemetry`).** O SDK sobe antes do app (`main/instrumentation.ts`, via `--import`) e exporta traces, métricas e logs por OTLP para o `otel-lgtm`. HTTP, Fastify, ioredis e pino são instrumentados automaticamente; o RabbitMQ é instrumentado à mão (`messaging/messaging-telemetry.ts`) para o trace atravessar o outbox. `domain` e `application` não conhecem o OpenTelemetry. Detalhes em [`src/infrastructure/telemetry/README.md`](../src/infrastructure/telemetry/README.md).
 - Checkout com reserva de estoque **síncrona**, na mesma transação do pedido (exceção consciente a "uma transação, um agregado"), via `StockAllocationService`. A saga compensa em dois pontos: libera o estoque quando o pagamento falha e estorna quando a entrega falha (`delivery_failed → refunded`).
