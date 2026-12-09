@@ -59,7 +59,11 @@ services:
 
   rabbitmq:
     image: rabbitmq:4-management
-    ports: ["5672:5672", "15672:15672"]
+    environment:
+      # Mesmo usuário/senha do Postgres. O guest padrão só aceita conexão local ao container.
+      RABBITMQ_DEFAULT_USER: app
+      RABBITMQ_DEFAULT_PASS: app
+    ports: ["5672:5672", "15672:15672"] # 15672: painel (app / app)
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s

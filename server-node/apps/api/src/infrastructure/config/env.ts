@@ -16,6 +16,12 @@ const envSchema = z.object({
     .int()
     .positive()
     .default(60 * 60 * 24 * 7), // 7 dias sem mexer no carrinho e ele expira
+  RABBITMQ_URL: z.url().default("amqp://app:app@localhost:5672"),
+  // Mensagens em processamento ao mesmo tempo, por consumer.
+  RABBITMQ_PREFETCH: z.coerce.number().int().positive().default(10),
+  // Tentativas extras antes da DLQ, e o intervalo entre elas.
+  RABBITMQ_MAX_RETRIES: z.coerce.number().int().nonnegative().default(5),
+  RABBITMQ_RETRY_DELAY_MS: z.coerce.number().int().positive().default(5000),
 });
 
 export type Config = z.infer<typeof envSchema>;

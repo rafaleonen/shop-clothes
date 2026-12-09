@@ -1,5 +1,17 @@
 import { z } from "zod";
 import type { RecordBestSellersOnOrderPaid } from "@/application/use-cases/best-sellers/record-best-sellers-on-order-paid.use-case";
+import {
+  InvalidMessageError,
+  type IncomingMessage,
+  type MessageHandler,
+} from "../incoming-message";
+import { RoutingKeys, type QueueDefinition } from "../topology";
+
+/** Fila própria: falha aqui não atrasa outros consumers de order.paid (ex.: SSE). */
+export const orderPaidBestSellersQueue: QueueDefinition = {
+  queue: "api.best-sellers",
+  bindings: [RoutingKeys.OrderPaid],
+};
 
 /**
  * Formato do payload de order.paid na fila (o `payload` de OrderPaid, depois do JSON).
@@ -17,36 +29,11 @@ const orderPaidPayloadSchema = z.object({
     .min(1),
 });
 
-/** O que o consumer precisa de uma mensagem, independente do cliente AMQP. */
-export interface IncomingMessage {
-  /** messageId da mensagem = eventId do evento de domínio. */
-  messageId: string;
-  /** aggregateId do evento (vai num header). */
-  orderId: string;
-  body: unknown;
-}
-
-/** Mensagem que nunca vai ser processada com sucesso: vai direto para a DLQ, sem retry. */
-export class InvalidMessageError extends Error {
-  constructor(message: string, options?: { cause: unknown }) {
-    super(message, options);
-    this.name = "InvalidMessageError";
-  }
-}
-
 /**
  * Consumer do ranking de mais vendidos: traduz order.paid para o caso de uso.
- *
- * TO DO (RabbitMQ, próximo passo):
- * - Fila própria `api.best-sellers` ligada à exchange de pedidos com a routing key
- *   `order.paid` (uma fila por finalidade: falha aqui não atrasa o SSE de status).
- * - Ack manual e prefetch; o wrapper do amqplib monta o IncomingMessage a partir de
- *   `msg.properties.messageId`, do header com o aggregateId e de `JSON.parse(msg.content)`.
- * - Sucesso → ack. InvalidMessageError → nack sem requeue (DLQ). Outro erro
- *   (ex.: Redis fora) → retry com backoff e, esgotado, DLQ.
- * - Extrair o `traceparent` dos headers para continuar o trace (observabilidade).
+ * Ack, retry e DLQ ficam no RabbitMqConsumer; aqui é só a tradução.
  */
-export class OrderPaidBestSellersConsumer {
+export class OrderPaidBestSellersConsumer implements MessageHandler {
   constructor(private readonly useCase: RecordBestSellersOnOrderPaid) {}
 
   async handle(message: IncomingMessage): Promise<void> {
@@ -60,7 +47,7 @@ export class OrderPaidBestSellersConsumer {
 
     await this.useCase.execute({
       eventId: message.messageId,
-      orderId: message.orderId,
+      orderId: message.aggregateId,
       paidAt: new Date(parsed.data.paidAt),
       items: parsed.data.items,
     });

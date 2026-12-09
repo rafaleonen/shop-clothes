@@ -23,4 +23,10 @@ src/
 - Injeção de dependência manual no `composition-root.ts`. Se crescer, migrar para awilix (escopo por requisição); o container só existe em `main/`.
 - Módulos/agregados conversam por portas, e a consistência dentro do banco usa `UnitOfWork`.
 - **Projeções (read models) não são domínio.** Visões derivadas para leitura, como o ranking de mais vendidos, ficam atrás de uma porta em `application/ports` (`BestSellersRanking`), com adaptador em `infrastructure/redis/read-models`. São alimentadas por eventos (`order.paid`) através de um consumer em `infrastructure/messaging/consumers`, que valida a mensagem (Zod) e chama um caso de uso; o caso de uso não conhece o RabbitMQ. Como a entrega é at-least-once, toda projeção precisa ser idempotente pelo `eventId`.
+- **Mensageria (RabbitMQ, `infrastructure/messaging`).** Contrato em `contracts/events/README.md`.
+  - `connectRabbitMq` conecta com reconexão automática (recovery do amqplib 2.x). Publisher e consumers são *participantes*: o `setup` de cada um roda a cada (re)conexão e recria canal, topologia e `consume`.
+  - `RabbitMqPublisher` implementa a porta `EventPublisher` com publisher confirms (quem usa é o relay do outbox).
+  - `RabbitMqConsumer` liga uma fila a um `MessageHandler`: ack manual, prefetch, retry com fila de atraso e DLQ. Cada consumer de negócio (`consumers/*.consumer.ts`) só valida a mensagem (Zod) e chama um caso de uso; não conhece o amqplib.
+  - Tradução entre o nosso formato e o do amqplib fica em funções puras (`amqp-message.ts`), testadas sem broker.
+  - Shutdown: para os consumers (esperando as mensagens em processamento), fecha o Fastify, depois as conexões.
 - Checkout com reserva de estoque **síncrona**, na mesma transação do pedido (exceção consciente a "uma transação, um agregado"), via `StockAllocationService`. A saga compensa em dois pontos: libera o estoque quando o pagamento falha e estorna quando a entrega falha (`delivery_failed → refunded`).

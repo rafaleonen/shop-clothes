@@ -2,16 +2,15 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { RecordBestSellersOnOrderPaid } from "@/application/use-cases/best-sellers/record-best-sellers-on-order-paid.use-case";
 import { InMemoryBestSellersRanking } from "@test/fakes/in-memory-best-sellers-ranking";
 import { SpyLogger } from "@test/fakes/spy-logger";
-import {
-  InvalidMessageError,
-  OrderPaidBestSellersConsumer,
-  type IncomingMessage,
-} from "./order-paid-best-sellers.consumer";
+import { InvalidMessageError, type IncomingMessage } from "../incoming-message";
+import { OrderPaidBestSellersConsumer } from "./order-paid-best-sellers.consumer";
 
 const message = (body: unknown): IncomingMessage => ({
   messageId: "event-1",
-  orderId: "order-1",
+  routingKey: "order.paid",
+  aggregateId: "order-1",
   body,
+  headers: {},
 });
 
 const validBody = {

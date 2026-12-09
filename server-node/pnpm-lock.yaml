@@ -202,6 +202,9 @@ importers:
       '@scalar/fastify-api-reference':
         specifier: ^1.87.0
         version: 1.87.0
+      amqplib:
+        specifier: ^2.4.3
+        version: 2.4.3
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@types/pg@8.23.1)(postgres@4.2.0)
@@ -236,6 +239,9 @@ importers:
       '@eslint/js':
         specifier: ^10.0.1
         version: 10.0.1(eslint@10.16.0)
+      '@testcontainers/rabbitmq':
+        specifier: ^12.2.2
+        version: 12.2.2(bare-buffer@3.7.4)
       '@testcontainers/redis':
         specifier: ^12.2.2
         version: 12.2.2(bare-buffer@3.7.4)
@@ -1281,6 +1287,9 @@ packages:
     resolution: {integrity: sha512-ep4aZE96geACbUjIyx+jr7QCouCs4FUZjVnHrDPYqGQX93LeVyy0K93dtDkb0IDEqyC3iSNF2t0SUhCR2KcQdw==}
     engines: {node: '>=20'}
 
+  '@testcontainers/rabbitmq@12.2.2':
+    resolution: {integrity: sha512-y8bYurpByZUFfkjkpClvMa5nruio0PMyr0CpVsgFaWhNCUPuERUrqL+la2BIFE6+buyYq/sXNUn38K6rPby+2w==}
+
   '@testcontainers/redis@12.2.2':
     resolution: {integrity: sha512-Qf4l5sVKo7sxOBMfQYjLYMSIgsZU6Ia0jYsuH9jFoLJhJXInZoALjBjkCicFaHUvmqvm3RCdv0Cd9sntrAH14w==}
 
@@ -1548,6 +1557,10 @@ packages:
 
   ajv@8.20.0:
     resolution: {integrity: sha512-Thbli+OlOj+iMPYFBVBfJ3OmCAnaSyNn4M1vz9T6Gka5Jt9ba/HIR56joy65tY6kx/FCF5VXNB819Y7/GUrBGA==}
+
+  amqplib@2.4.3:
+    resolution: {integrity: sha512-WWdpwphKYa2UxVYXqN1QjBdgs5j7pcGPmmLqz+wcvyRdp7bsM+SWP17wMFvYepziVseGLutYsvlV7tnjg/9W0Q==}
+    engines: {node: '>=18'}
 
   ansi-regex@5.0.1:
     resolution: {integrity: sha512-quJQXlTSUGL2LH9SUXo8VwsY4soanhgo6LNSm84E1LBcE8s3O0wpdiRzyR9z/ZZJMlMWv37qOOb9pdJlMUEKFQ==}
@@ -3687,6 +3700,15 @@ snapshots:
 
   '@scalar/validation@0.6.9': {}
 
+  '@testcontainers/rabbitmq@12.2.2(bare-buffer@3.7.4)':
+    dependencies:
+      testcontainers: 12.2.2(bare-buffer@3.7.4)
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - react-native-b4a
+      - supports-color
+
   '@testcontainers/redis@12.2.2(bare-buffer@3.7.4)':
     dependencies:
       testcontainers: 12.2.2(bare-buffer@3.7.4)
@@ -3939,6 +3961,8 @@ snapshots:
       fast-uri: 3.1.9
       json-schema-traverse: 1.0.0
       require-from-string: 2.0.2
+
+  amqplib@2.4.3: {}
 
   ansi-regex@5.0.1: {}
 
