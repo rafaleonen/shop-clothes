@@ -11,6 +11,7 @@ const envSchema = z.object({
     .default("info"),
   CORS_ORIGINS: z.string().default("*"), // lista separada por vírgula
   REDIS_URL: z.url().default("redis://localhost:6379"),
+  POSTGRES_URL: z.url().default("postgres://app:app@localhost:5432/shop"),
   CART_TTL_SECONDS: z.coerce
     .number()
     .int()
@@ -22,6 +23,9 @@ const envSchema = z.object({
   // Tentativas extras antes da DLQ, e o intervalo entre elas.
   RABBITMQ_MAX_RETRIES: z.coerce.number().int().nonnegative().default(5),
   RABBITMQ_RETRY_DELAY_MS: z.coerce.number().int().positive().default(5000),
+  // Relay do outbox: espera entre lotes quando não há pendentes, e o tamanho de cada lote.
+  OUTBOX_RELAY_INTERVAL_MS: z.coerce.number().int().positive().default(1000),
+  OUTBOX_RELAY_BATCH_SIZE: z.coerce.number().int().positive().default(100),
 });
 
 export type Config = z.infer<typeof envSchema>;

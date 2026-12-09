@@ -51,8 +51,9 @@ export class Product extends AggregateRoot<ProductProps> {
   }
 
   /** Move o produto para outra categoria (que o caso de uso já confirmou existir). */
-  changeCategory(categoryId: string): void {
+  changeCategory(categoryId: string, now: Date): void {
     this.props.categoryId = categoryId;
+    this.touch(now);
   }
 
   get sku(): Sku {
@@ -75,21 +76,40 @@ export class Product extends AggregateRoot<ProductProps> {
     return this.props.active;
   }
 
-  /** Idempotente. */
-  activate(): void {
+  get createdAt(): Date {
+    return this.props.createdAt;
+  }
+
+  get updatedAt(): Date {
+    return this.props.updatedAt;
+  }
+
+  /** Idempotente: se já estava ativo, nada muda (nem o updatedAt). */
+  activate(now: Date): void {
+    if (this.props.active) return;
     this.props.active = true;
+    this.touch(now);
   }
 
   /** Idempotente. Tira o produto de venda sem apagar o histórico. */
-  deactivate(): void {
+  deactivate(now: Date): void {
+    if (!this.props.active) return;
     this.props.active = false;
+    this.touch(now);
   }
 
-  changePrice(newPrice: Money): void {
+  changePrice(newPrice: Money, now: Date): void {
     this.props.price = newPrice;
+    this.touch(now);
   }
 
-  changeDescription(newDescription: string): void {
+  changeDescription(newDescription: string, now: Date): void {
     this.props.description = newDescription;
+    this.touch(now);
+  }
+
+  /** Registra quando o produto mudou pela última vez. `now` vem de fora (testes determinísticos). */
+  private touch(now: Date): void {
+    this.props.updatedAt = now;
   }
 }

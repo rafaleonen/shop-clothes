@@ -1,0 +1,2 @@
+# Código gerado pelo `drizzle-kit pull` (não edite à mão: rode `pnpm db:pull` de novo).
+src/infrastructure/persistence/drizzle/

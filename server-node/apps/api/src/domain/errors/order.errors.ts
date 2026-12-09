@@ -31,3 +31,17 @@ export class OrderNotFoundError extends DomainError {
     super(`Pedido não encontrado: ${orderId}`);
   }
 }
+
+/**
+ * Lock otimista: o pedido mudou no banco desde que foi lido (outro worker/consumer chegou antes).
+ * Quem recebe deve recarregar o pedido e tentar de novo (ou desistir, se a transição já aconteceu).
+ */
+export class OrderVersionConflictError extends DomainError {
+  readonly code = "order_version_conflict";
+  readonly kind = "conflict" as const;
+  constructor(orderId: string, expectedVersion: number) {
+    super(
+      `Pedido ${orderId} foi alterado por outro processo (versão esperada: ${expectedVersion})`,
+    );
+  }
+}

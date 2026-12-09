@@ -15,3 +15,11 @@ export class ProductUnavailableError extends DomainError {
     super(`Produto indisponível: ${productId}`);
   }
 }
+
+export class SkuAlreadyInUseError extends DomainError {
+  readonly code = "sku_already_in_use";
+  readonly kind = "conflict" as const;
+  constructor(sku: string) {
+    super(`SKU já está em uso: ${sku}`);
+  }
+}

@@ -1,0 +1,234 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { CategoryNotFoundError } from "@/domain/errors/category.errors";
+import { SkuAlreadyInUseError } from "@/domain/errors/product.errors";
+import { makeCategory } from "@test/factories/make-category";
+import { makeProduct } from "@test/factories/make-product";
+import { expectLeft, expectRight } from "@test/helpers/either";
+import { startTestDatabase, type TestDatabase } from "@test/helpers/postgres";
+import {
+  categoryName,
+  money,
+  productName,
+  sku,
+  slug,
+} from "@test/helpers/value-objects";
+import { DrizzleCategoryRepository } from "./drizzle-category.repository";
+import { DrizzleProductRepository } from "./drizzle-product.repository";
+
+const CATEGORY_ID = "00000000-0000-4000-8000-000000000001";
+const OTHER_CATEGORY_ID = "00000000-0000-4000-8000-000000000002";
+const MISSING_CATEGORY_ID = "00000000-0000-4000-8000-0000000000fe";
+const SHIRT_ID = "00000000-0000-4000-8000-000000000011";
+const PANTS_ID = "00000000-0000-4000-8000-000000000012";
+const MISSING_ID = "00000000-0000-4000-8000-0000000000ff";
+
+const CREATED_AT = new Date("2026-01-01T10:00:00Z");
+
+const shirt = (override: Parameters<typeof makeProduct>[0] = {}) =>
+  makeProduct({ categoryId: CATEGORY_ID, ...override }, SHIRT_ID);
+const pants = (override: Parameters<typeof makeProduct>[0] = {}) =>
+  makeProduct(
+    {
+      categoryId: CATEGORY_ID,
+      sku: sku("CAL-001"),
+      name: productName("Calça Jeans"),
+      price: money(15990),
+      ...override,
+    },
+    PANTS_ID,
+  );
+
+describe("DrizzleProductRepository", () => {
+  let database: TestDatabase;
+  let repository: DrizzleProductRepository;
+
+  beforeAll(async () => {
+    database = await startTestDatabase();
+    repository = new DrizzleProductRepository(database.db);
+  }, 120_000);
+
+  afterAll(async () => {
+    await database.stop();
+  });
+
+  beforeEach(async () => {
+    await database.truncate();
+    const categories = new DrizzleCategoryRepository(database.db);
+    expectRight(await categories.create(makeCategory({}, CATEGORY_ID)));
+    expectRight(
+      await categories.create(
+        makeCategory(
+          { name: categoryName("Calças"), slug: slug("calcas") },
+          OTHER_CATEGORY_ID,
+        ),
+      ),
+    );
+  });
+
+  describe("create / findById", () => {
+    it("grava e lê o produto com os mesmos dados", async () => {
+      expectRight(
+        await repository.create(
+          shirt({
+            active: false,
+            updatedAt: new Date("2026-01-02T10:00:00.123Z"),
+          }),
+        ),
+      );
+
+      const found = await repository.findById(SHIRT_ID);
+
+      expect(found?.id).toBe(SHIRT_ID);
+      expect(found?.categoryId).toBe(CATEGORY_ID);
+      expect(found?.sku.value).toBe("CAM-001");
+      expect(found?.name.value).toBe("Camiseta Básica");
+      expect(found?.description).toBe("Camiseta de algodão");
+      expect(found?.price.cents).toBe(4990);
+      expect(found?.isActive).toBe(false);
+      expect(found?.createdAt).toEqual(CREATED_AT);
+      expect(found?.updatedAt).toEqual(new Date("2026-01-02T10:00:00.123Z"));
+    });
+
+    it("preço acima de 2^31 centavos (bigint) volta como número exato", async () => {
+      expectRight(
+        await repository.create(shirt({ price: money(3_000_000_000) })),
+      );
+
+      expect((await repository.findById(SHIRT_ID))?.price.cents).toBe(
+        3_000_000_000,
+      );
+    });
+
+    it("devolve null quando o produto não existe", async () => {
+      expect(await repository.findById(MISSING_ID)).toBeNull();
+    });
+
+    it("SKU repetido devolve SkuAlreadyInUseError e não grava", async () => {
+      expectRight(await repository.create(shirt()));
+
+      const error = expectLeft(
+        await repository.create(pants({ sku: sku("CAM-001") })),
+      );
+
+      expect(error).toBeInstanceOf(SkuAlreadyInUseError);
+      expect(error).toMatchObject({ code: "sku_already_in_use" });
+      expect(await repository.findById(PANTS_ID)).toBeNull();
+    });
+
+    it("categoria inexistente devolve CategoryNotFoundError e não grava", async () => {
+      const error = expectLeft(
+        await repository.create(shirt({ categoryId: MISSING_CATEGORY_ID })),
+      );
+
+      expect(error).toBeInstanceOf(CategoryNotFoundError);
+      expect(error).toMatchObject({ code: "category_not_found" });
+      expect(await repository.findById(SHIRT_ID)).toBeNull();
+    });
+  });
+
+  describe("findByIds", () => {
+    beforeEach(async () => {
+      expectRight(await repository.create(shirt()));
+      expectRight(await repository.create(pants()));
+    });
+
+    it("lista vazia devolve lista vazia", async () => {
+      expect(await repository.findByIds([])).toEqual([]);
+    });
+
+    it("devolve os produtos pedidos, sem repetir e ignorando os inexistentes", async () => {
+      const found = await repository.findByIds([
+        SHIRT_ID,
+        PANTS_ID,
+        SHIRT_ID,
+        MISSING_ID,
+      ]);
+
+      expect(found.map((p) => p.id).sort()).toEqual([SHIRT_ID, PANTS_ID]);
+    });
+
+    it("só ids inexistentes devolve lista vazia", async () => {
+      expect(await repository.findByIds([MISSING_ID])).toEqual([]);
+    });
+  });
+
+  describe("findBySku", () => {
+    it("encontra pelo SKU normalizado", async () => {
+      expectRight(await repository.create(shirt()));
+
+      expect((await repository.findBySku(sku("cam-001")))?.id).toBe(SHIRT_ID);
+    });
+
+    it("devolve null quando nenhum SKU bate", async () => {
+      expectRight(await repository.create(shirt()));
+
+      expect(await repository.findBySku(sku("CAM-999"))).toBeNull();
+    });
+  });
+
+  describe("update", () => {
+    it("grava as alterações e mantém o createdAt original", async () => {
+      expectRight(await repository.create(shirt()));
+
+      expectRight(
+        await repository.update(
+          shirt({
+            categoryId: OTHER_CATEGORY_ID,
+            sku: sku("CAM-002"),
+            name: productName("Camiseta Premium"),
+            description: "",
+            price: money(7990),
+            active: false,
+            createdAt: new Date("2030-01-01T00:00:00Z"), // ignorado pelo SET
+            updatedAt: new Date("2026-02-01T10:00:00Z"),
+          }),
+        ),
+      );
+
+      const found = await repository.findById(SHIRT_ID);
+      expect(found?.categoryId).toBe(OTHER_CATEGORY_ID);
+      expect(found?.sku.value).toBe("CAM-002");
+      expect(found?.name.value).toBe("Camiseta Premium");
+      expect(found?.description).toBe("");
+      expect(found?.price.cents).toBe(7990);
+      expect(found?.isActive).toBe(false);
+      expect(found?.createdAt).toEqual(CREATED_AT);
+      expect(found?.updatedAt).toEqual(new Date("2026-02-01T10:00:00Z"));
+    });
+
+    it("SKU de outro produto devolve SkuAlreadyInUseError e não altera", async () => {
+      expectRight(await repository.create(shirt()));
+      expectRight(await repository.create(pants()));
+
+      const error = expectLeft(
+        await repository.update(
+          pants({ sku: sku("CAM-001"), price: money(1) }),
+        ),
+      );
+
+      expect(error).toBeInstanceOf(SkuAlreadyInUseError);
+      const found = await repository.findById(PANTS_ID);
+      expect(found?.sku.value).toBe("CAL-001");
+      expect(found?.price.cents).toBe(15990);
+    });
+
+    it("categoria inexistente devolve CategoryNotFoundError e não altera", async () => {
+      expectRight(await repository.create(shirt()));
+
+      const error = expectLeft(
+        await repository.update(shirt({ categoryId: MISSING_CATEGORY_ID })),
+      );
+
+      expect(error).toBeInstanceOf(CategoryNotFoundError);
+      expect((await repository.findById(SHIRT_ID))?.categoryId).toBe(
+        CATEGORY_ID,
+      );
+    });
+
+    it("produto inexistente não cria nada", async () => {
+      expectRight(await repository.update(shirt()));
+
+      expect(await repository.findById(SHIRT_ID)).toBeNull();
+    });
+  });
+});

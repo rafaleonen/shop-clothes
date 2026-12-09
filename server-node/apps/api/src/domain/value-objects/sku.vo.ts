@@ -24,6 +24,11 @@ export class Sku extends ValueObject<SkuProps> {
     return right(new Sku({ value }));
   }
 
+  /** Reconstrói a partir do banco, sem validar nem normalizar. */
+  static restore(value: string): Sku {
+    return new Sku({ value });
+  }
+
   get value(): string {
     return this.props.value;
   }

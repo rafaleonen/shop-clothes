@@ -12,6 +12,8 @@ export interface DomainEvent {
   /** ID do agregado que gerou o evento. */
   readonly aggregateId: string;
   readonly occurredAt: Date;
+  /** Dados do evento, só primitivos serializáveis: vai como jsonb para o outbox e como corpo da mensagem. */
+  readonly payload: unknown;
 }
 
 /**
@@ -28,6 +30,7 @@ export interface DomainEvent {
 export abstract class BaseDomainEvent implements DomainEvent {
   readonly eventId: string = randomUUID();
   abstract readonly name: string;
+  abstract readonly payload: unknown;
 
   protected constructor(
     readonly aggregateId: string,

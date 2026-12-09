@@ -38,37 +38,68 @@ describe("Product", () => {
     });
   });
 
+  // makeProduct nasce com createdAt/updatedAt = NOW; LATER marca a alteração.
+  const LATER = new Date("2026-01-02T15:30:00Z");
+
   describe("deactivate / activate", () => {
-    it("tira de venda e volta a vender", () => {
+    it("tira de venda e volta a vender, atualizando o updatedAt", () => {
       const product = makeProduct();
 
-      product.deactivate();
+      product.deactivate(LATER);
       expect(product.isActive).toBe(false);
+      expect(product.updatedAt).toEqual(LATER);
 
-      product.activate();
+      const evenLater = new Date("2026-01-03T09:00:00Z");
+      product.activate(evenLater);
       expect(product.isActive).toBe(true);
+      expect(product.updatedAt).toEqual(evenLater);
     });
 
-    it("é idempotente", () => {
-      const product = makeProduct({ active: false });
-      product.deactivate();
-      expect(product.isActive).toBe(false);
+    it.each([
+      [
+        "deactivate num produto inativo",
+        false,
+        (p: Product) => p.deactivate(LATER),
+      ],
+      ["activate num produto ativo", true, (p: Product) => p.activate(LATER)],
+    ])("é idempotente: %s não muda nada, nem o updatedAt", (_, active, act) => {
+      const product = makeProduct({ active });
+      act(product);
+      expect(product.isActive).toBe(active);
+      expect(product.updatedAt).toEqual(NOW);
     });
   });
 
   describe("changeCategory", () => {
-    it("move o produto para outra categoria", () => {
+    it("move o produto para outra categoria e atualiza o updatedAt", () => {
       const product = makeProduct();
-      product.changeCategory("category-2");
+      product.changeCategory("category-2", LATER);
       expect(product.categoryId).toBe("category-2");
+      expect(product.updatedAt).toEqual(LATER);
     });
   });
 
   describe("changePrice", () => {
-    it("troca o preço", () => {
+    it("troca o preço e atualiza o updatedAt", () => {
       const product = makeProduct();
-      product.changePrice(money(5990));
+      product.changePrice(money(5990), LATER);
       expect(product.price.cents).toBe(5990);
+      expect(product.updatedAt).toEqual(LATER);
     });
+  });
+
+  describe("changeDescription", () => {
+    it("troca a descrição e atualiza o updatedAt", () => {
+      const product = makeProduct();
+      product.changeDescription("Malha fria", LATER);
+      expect(product.description).toBe("Malha fria");
+      expect(product.updatedAt).toEqual(LATER);
+    });
+  });
+
+  it("nenhuma alteração mexe no createdAt", () => {
+    const product = makeProduct();
+    product.changePrice(money(5990), LATER);
+    expect(product.createdAt).toEqual(NOW);
   });
 });

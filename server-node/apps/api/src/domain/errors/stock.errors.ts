@@ -14,6 +14,36 @@ export class InsufficientStockError extends DomainError {
   }
 }
 
+/**
+ * Lock otimista: o saldo mudou no banco desde que foi lido (outro checkout ou worker chegou antes).
+ * Quem recebe deve recarregar o estoque e tentar de novo.
+ */
+export class StockVersionConflictError extends DomainError {
+  readonly code = "stock_version_conflict";
+  readonly kind = "conflict" as const;
+  constructor(
+    readonly productId: string,
+    readonly expectedVersion: number,
+  ) {
+    super(
+      `Estoque de ${productId} foi alterado por outro processo (versão esperada: ${expectedVersion})`,
+    );
+  }
+}
+
+/**
+ * O movimento (pedido, produto, tipo) já foi gravado: a reserva, liberação ou confirmação desse
+ * pedido já aconteceu (ex.: mensagem reentregue na compensação da saga). Nada foi alterado;
+ * para o consumer, é sinal de que pode dar `ack`.
+ */
+export class StockMovementAlreadyRecordedError extends DomainError {
+  readonly code = "stock_movement_already_recorded";
+  readonly kind = "conflict" as const;
+  constructor(readonly productId: string) {
+    super(`Movimento de estoque já registrado para ${productId} neste pedido`);
+  }
+}
+
 export class InvalidStockOperationError extends DomainError {
   readonly code = "invalid_stock_operation";
   readonly kind = "invariant" as const;

@@ -10,7 +10,7 @@ Vitest, configurado em `vitest.config.ts` com três projetos, separados pelo suf
 
 `pnpm test:all` roda os três; `pnpm test:watch` roda em modo watch. Os aliases `@/` (`src/`) e `@test/` (`test/`) funcionam nos testes.
 
-**Todo teste fica ao lado do arquivo que testa**, seja unit ou integração: o sufixo, e não a pasta, define o projeto do Vitest. Quem testa um adaptador (`redis-cart.repository.ts`) é o `redis-cart.repository.int.spec.ts` na mesma pasta; uma rota (`health.routes.ts`) é testada por `health.int.spec.ts` em `presentation/routes`. A pasta `test/` guarda só o que é compartilhado entre testes (helpers, factories, fakes) e os e2e, que exercitam a aplicação inteira e não pertencem a um arquivo só.
+**Todo teste fica ao lado do arquivo que testa**, seja unit ou integração: o sufixo, e não a pasta, define o projeto do Vitest. Quem testa um adaptador (`redis-cart.repository.ts`) é o `redis-cart.repository.int.spec.ts` na mesma pasta; uma rota (`health.routes.ts`) é testada por `health.int.spec.ts` em `presentation/routes`. A pasta `test/` guarda só o que é compartilhado entre testes (helpers, factories, repositórios em memória, fakes) e os e2e, que exercitam a aplicação inteira e não pertencem a um arquivo só.
 
 Testes de integração com Testcontainers precisam do Docker rodando.
 
@@ -18,12 +18,14 @@ Testes de integração com Testcontainers precisam do Docker rodando.
 
 - `@test/helpers/either`: `expectRight(either)` e `expectLeft(either)` garantem o lado e devolvem o valor já tipado. Prefira-os a `unwrapEither` + cast.
 - `@test/helpers/value-objects`: atalhos para VOs válidos (`money(4990)`, `quantity(2)`, `sku("CAM-001")`, `productName(...)`, `personName(...)`, `categoryName(...)`, `slug(...)`, `email(...)`, `phone(...)`, `stockLevel(...)`).
+- `@test/helpers/postgres`: `startTestDatabase()` sobe um Postgres 17 no Testcontainers e aplica as migrations de `contracts/db/migrations` (só o bloco "create above" do tern). Devolve `{ db, truncate, stop }`: `startTestDatabase` no `beforeAll`, `truncate` no `beforeEach` e `stop` no `afterAll`. As colunas `id` são `uuid`: passe ids em formato UUID para as factories (`"00000000-0000-4000-8000-000000000001"`), não os padrões `"user-1"`.
 - `@test/factories/make-*.ts`: uma factory por entidade (`makeProduct`, `makeUser`, `makeCategory`, `makeOrder`, `makeOrderItem`, `makeOrderLines`, `makeStockItem`, `makeCart`, `makeCartLines`, `makeRefreshToken`).
   - Assinatura: `makeX(override?: Partial<Props>, id?)`. Os padrões são válidos; sobrescreva só o que o teste precisa.
   - Montam via `restore`: servem para qualquer estado (pedido já `shipped`, estoque com reservas) e nascem sem eventos pendentes.
   - Para testar a criação em si, chame `create`/`place` direto, não a factory.
   - Ao criar uma entidade nova no domínio, crie a factory dela junto.
-- `@test/fakes/*`: implementações em memória das portas, para testar casos de uso sem infraestrutura (`InMemoryProductRepository`, `InMemoryBestSellersRanking`, `FixedClock`, `SpyLogger`). Adaptadores reais (Redis, Postgres) são testados no `*.int.spec.ts` ao lado deles, com Testcontainers.
+- `@test/repositories/*`: repositórios em memória (`InMemoryProductRepository`, `InMemoryOrderRepository`, `InMemoryCategoryRepository`, `InMemoryUserRepository`, `InMemoryRefreshTokenRepository`, `InMemoryStockRepository`, `InMemoryOutboxRepository`, `InMemoryInboxRepository`). Imitam o adaptador Drizzle: guardam e devolvem **cópias** (alterar a entidade sem chamar `update` não muda o "banco") e reproduzem as uniques do banco (slug, e-mail, SKU) e o lock otimista do pedido e do estoque (`version`) com o mesmo `left` do repositório real.
+- `@test/fakes/*`: as demais portas em memória, para testar casos de uso sem infraestrutura (`InMemoryUnitOfWork`, `InMemoryBestSellersRanking`, `FakeEventPublisher`, `FixedClock`, `SpyLogger`). A `InMemoryUnitOfWork` desfaz num rollback só os fakes que implementam `Rollbackable` (inbox e outbox). Adaptadores reais (Redis, Postgres) são testados no `*.int.spec.ts` ao lado deles, com Testcontainers.
 
 ## Como escrever
 

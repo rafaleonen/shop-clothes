@@ -27,6 +27,8 @@ src/
   - `connectRabbitMq` conecta com reconexão automática (recovery do amqplib 2.x). Publisher e consumers são *participantes*: o `setup` de cada um roda a cada (re)conexão e recria canal, topologia e `consume`.
   - `RabbitMqPublisher` implementa a porta `EventPublisher` com publisher confirms (quem usa é o relay do outbox).
   - `RabbitMqConsumer` liga uma fila a um `MessageHandler`: ack manual, prefetch, retry com fila de atraso e DLQ. Cada consumer de negócio (`consumers/*.consumer.ts`) só valida a mensagem (Zod) e chama um caso de uso; não conhece o amqplib.
+  - **Relay do outbox:** `OutboxRelay` (loop de polling em `infrastructure/messaging`) chama o caso de uso `PublishOutboxBatch`, que numa `UnitOfWork` pega pendentes com `FOR UPDATE SKIP LOCKED`, publica com confirm e marca `published_at`. Para no primeiro erro (mantém a ordem); lote cheio roda de novo na hora. Para antes do Postgres no shutdown.
+  - **Inbox:** consumers que escrevem no banco registram `(messageId, consumer)` na mesma `UnitOfWork` do efeito (`inbox.register`); `false` = duplicata, só `ack`.
   - Tradução entre o nosso formato e o do amqplib fica em funções puras (`amqp-message.ts`), testadas sem broker.
   - Shutdown: para os consumers (esperando as mensagens em processamento), fecha o Fastify, depois as conexões.
 - Checkout com reserva de estoque **síncrona**, na mesma transação do pedido (exceção consciente a "uma transação, um agregado"), via `StockAllocationService`. A saga compensa em dois pontos: libera o estoque quando o pagamento falha e estorna quando a entrega falha (`delivery_failed → refunded`).

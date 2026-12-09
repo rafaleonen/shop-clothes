@@ -61,6 +61,10 @@ export class User extends AggregateRoot<UserProps> {
     return this.props.role;
   }
 
+  get phone(): Phone | null {
+    return this.props.phone;
+  }
+
   get createdAt(): Date {
     return this.props.createdAt;
   }

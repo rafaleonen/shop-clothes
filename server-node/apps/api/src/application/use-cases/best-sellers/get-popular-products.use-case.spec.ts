@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { makeProduct } from "@test/factories/make-product";
 import { FixedClock } from "@test/fakes/fixed-clock";
 import { InMemoryBestSellersRanking } from "@test/fakes/in-memory-best-sellers-ranking";
-import { InMemoryProductRepository } from "@test/fakes/in-memory-product.repository";
+import { InMemoryProductRepository } from "@test/repositories/in-memory-product.repository";
 import { money, productName, sku } from "@test/helpers/value-objects";
 import {
   GetPopularProducts,

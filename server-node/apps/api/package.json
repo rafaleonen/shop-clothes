@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "check": "pnpm typecheck && pnpm lint && pnpm arch && pnpm test",
-    "lint:fix": "eslint . --fix"
+    "lint:fix": "eslint . --fix",
+    "db:pull": "drizzle-kit pull"
   },
   "type": "module",
   "dependencies": {
@@ -36,10 +37,10 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@testcontainers/postgresql": "^12.2.2",
     "@testcontainers/rabbitmq": "^12.2.2",
     "@testcontainers/redis": "^12.2.2",
     "@types/node": "^26.6.11",
-    "@types/pg": "^8.23.1",
     "@typescript/native": "npm:typescript@^7.0.2",
     "drizzle-kit": "^0.31.11",
     "eslint": "^10.16.0",

@@ -9,6 +9,7 @@ API HTTP do ecommerce (Fastify + Zod + Drizzle), dona do Postgres: catálogo, ca
 | [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) | Sempre: camadas, regra de dependência e decisões |
 | [`docs/DOMAIN.md`](./docs/DOMAIN.md) | Ao mexer em `src/domain` ou `src/core` (VOs, entidades, eventos, erros, repositórios, `Either`) |
 | [`docs/TESTING.md`](./docs/TESTING.md) | Ao escrever ou alterar testes |
+| [`src/infrastructure/persistence/README.md`](./src/infrastructure/persistence/README.md) | Ao mexer em banco: schema (drizzle-kit pull), mappers, repositórios, `UnitOfWork` e repositórios em memória |
 
 ## Comandos
 

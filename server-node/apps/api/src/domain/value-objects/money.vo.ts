@@ -25,6 +25,11 @@ export class Money extends ValueObject<MoneyProps> {
     return right(new Money({ cents }));
   }
 
+  /** Reconstrói a partir do banco, sem validar (a coluna já tem CHECK price_cents >= 0). */
+  static restore(cents: number): Money {
+    return new Money({ cents });
+  }
+
   static zero(): Money {
     return new Money({ cents: 0 });
   }

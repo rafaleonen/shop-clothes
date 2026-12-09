@@ -88,7 +88,7 @@ describe("OrderPricingService", () => {
       ),
     );
 
-    product.changePrice(money(9990));
+    product.changePrice(money(9990), new Date("2026-01-02T10:00:00Z"));
     expect(lines.items[0]?.unitPrice.cents).toBe(4990);
   });
 
@@ -120,7 +120,7 @@ describe("OrderPricingService", () => {
 
   it("rejeita produto inativo", () => {
     const inactive = meia();
-    inactive.deactivate();
+    inactive.deactivate(new Date("2026-01-02T10:00:00Z"));
 
     const error = expectLeft(
       service.price(cart(), [camiseta(), inactive], sequentialIds()),
