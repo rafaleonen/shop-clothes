@@ -12,6 +12,7 @@ import type {
   StockRepository,
   StockUpdateError,
 } from "@/domain/repositories/stock.repository";
+import type { Rollbackable } from "@test/fakes/in-memory-unit-of-work";
 import type { InMemoryProductRepository } from "./in-memory-product.repository";
 
 /**
@@ -24,10 +25,11 @@ import type { InMemoryProductRepository } from "./in-memory-product.repository";
  *   alterar nada (ADJUST não tem pedido e nunca conflita, como NULL numa UNIQUE do Postgres);
  * - FK do produto (stock_product_id_fkey) → ProductNotFoundError, **só se** receber o
  *   repositório de produtos;
- * - findByProducts sem ordem garantida (ordem de inserção).
+ * - findByProducts sem ordem garantida (ordem de inserção);
+ * - `Rollbackable`: um rollback da InMemoryUnitOfWork desfaz saldos e movimentos do `run`.
  */
-export class InMemoryStockRepository implements StockRepository {
-  private readonly rows = new Map<string, StockItem>();
+export class InMemoryStockRepository implements StockRepository, Rollbackable {
+  private rows = new Map<string, StockItem>();
   private readonly recorded: StockMovement[] = [];
 
   constructor(
@@ -45,6 +47,15 @@ export class InMemoryStockRepository implements StockRepository {
   /** Movimentos gravados (append-only), na ordem de gravação. */
   get movements(): StockMovement[] {
     return [...this.recorded];
+  }
+
+  snapshot(): () => void {
+    const saved = new Map(this.rows);
+    const recordedCount = this.recorded.length;
+    return () => {
+      this.rows = saved;
+      this.recorded.length = recordedCount; // append-only: basta cortar o que entrou depois
+    };
   }
 
   findByProduct(productId: string): Promise<StockItem | null> {

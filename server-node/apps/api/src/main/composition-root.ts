@@ -13,6 +13,7 @@ import { createDatabase } from "@/infrastructure/persistence/client";
 import { DrizzleUnitOfWork } from "@/infrastructure/persistence/drizzle-unit-of-work";
 import { createRepositories } from "@/infrastructure/persistence/repositories";
 import { createRedisClient } from "@/infrastructure/redis/redis-client";
+import { RedisCartRepository } from "@/infrastructure/redis/repositories/redis-cart.repository";
 import { RedisBestSellersRanking } from "@/infrastructure/redis/read-models/redis-best-sellers-ranking";
 import { RecordBestSellersOnOrderPaid } from "@/application/use-cases/best-sellers/record-best-sellers-on-order-paid.use-case";
 import { connectRabbitMq } from "@/infrastructure/messaging/rabbitmq-connection";
@@ -144,6 +145,8 @@ export async function createContainer(config: Config): Promise<Container> {
   // ---- HTTP: casos de uso e controllers sobre os repositórios fora de transação. ----
   const http = createHttpDependencies({
     repositories,
+    carts: new RedisCartRepository(redis, config.CART_TTL_SECONDS),
+    unitOfWork,
     idGenerator: new UuidIdGenerator(),
     tokens: new JoseTokenGenerator(config.JWT_SECRET, config.JWT_ISSUER),
     hasher: new Argon2Hasher(),

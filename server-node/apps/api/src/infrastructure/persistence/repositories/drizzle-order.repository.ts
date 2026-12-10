@@ -1,11 +1,21 @@
-import type { OrderRepository } from "@/domain/repositories/order.repository";
+import type {
+  OrderCursor,
+  OrderFilter,
+  OrderRepository,
+} from "@/domain/repositories/order.repository";
 import type { DB } from "../client";
 import type { Order } from "@/domain/entities/order.entity";
 import { left, right, type Either } from "@/core/either";
+import {
+  cursorPageOf,
+  mapCursorPage,
+  type CursorPage,
+  type CursorPageRequest,
+} from "@/core/pagination";
 import { OrderVersionConflictError } from "@/domain/errors/order.errors";
 import { orderItems, orders } from "../drizzle/schema";
 import { OrderMapper } from "../mappers/order.mapper";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 
 export class DrizzleOrderRepository implements OrderRepository {
   constructor(private readonly db: DB) {}
@@ -25,6 +35,52 @@ export class DrizzleOrderRepository implements OrderRepository {
       .orderBy(asc(orderItems.sku)); // a tabela não guarda posição: ordem estável por SKU
 
     return OrderMapper.toDomain(row, itemRows);
+  }
+
+  async find(
+    { userId, status }: OrderFilter,
+    { after, pageSize }: CursorPageRequest<OrderCursor>,
+  ): Promise<CursorPage<Order, OrderCursor>> {
+    const fetched = await this.db
+      .select()
+      .from(orders)
+      .where(
+        and(
+          userId === undefined ? undefined : eq(orders.userId, userId),
+          status === undefined ? undefined : eq(orders.status, status),
+          // Keyset decrescente: os pedidos mais antigos que o último da página anterior.
+          after === undefined
+            ? undefined
+            : sql`(${orders.placedAt}, ${orders.id}) < (${after.placedAt.toISOString()}, ${after.id})`,
+        ),
+      )
+      // Os dois campos na mesma direção, para a comparação de linha acima valer. O índice
+      // (user_id, placed_at DESC) atende o filtro por usuário.
+      .orderBy(desc(orders.placedAt), desc(orders.id))
+      .limit(pageSize + 1); // o item a mais só diz se há próxima página
+    // A página sai das linhas cruas: os itens só são buscados para os pedidos que vão na resposta.
+    const page = cursorPageOf(fetched, pageSize, (row) => ({
+      placedAt: new Date(row.placedAt), // a coluna vem como texto (mode "string")
+      id: row.id,
+    }));
+    if (page.items.length === 0) return { items: [], nextCursor: null };
+
+    // Os itens de todos os pedidos numa query só (sem N+1), agrupados por pedido.
+    const itemRows = await this.db
+      .select()
+      .from(orderItems)
+      .where(inArray(orderItems.orderId, page.items.map((row) => row.id)))
+      .orderBy(asc(orderItems.sku));
+    const itemsByOrder = new Map<string, typeof itemRows>();
+    for (const item of itemRows) {
+      const list = itemsByOrder.get(item.orderId) ?? [];
+      list.push(item);
+      itemsByOrder.set(item.orderId, list);
+    }
+
+    return mapCursorPage(page, (row) =>
+      OrderMapper.toDomain(row, itemsByOrder.get(row.id) ?? []),
+    );
   }
 
   async create(order: Order): Promise<void> {

@@ -51,3 +51,12 @@ export class InvalidStockOperationError extends DomainError {
     super(message);
   }
 }
+
+/** O produto não tem registro de saldo (ex.: cadastrado antes do estoque existir). */
+export class StockItemNotFoundError extends DomainError {
+  readonly code = "stock_not_found";
+  readonly kind = "not_found" as const;
+  constructor(readonly productId: string) {
+    super(`Produto sem registro de estoque: ${productId}`);
+  }
+}

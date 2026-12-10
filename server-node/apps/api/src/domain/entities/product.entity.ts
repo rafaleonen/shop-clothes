@@ -98,6 +98,12 @@ export class Product extends AggregateRoot<ProductProps> {
     this.touch(now);
   }
 
+  /** O SKU não muda: é a identidade do item nos pedidos (snapshot) e no estoque. */
+  rename(newName: ProductName, now: Date): void {
+    this.props.name = newName;
+    this.touch(now);
+  }
+
   changePrice(newPrice: Money, now: Date): void {
     this.props.price = newPrice;
     this.touch(now);

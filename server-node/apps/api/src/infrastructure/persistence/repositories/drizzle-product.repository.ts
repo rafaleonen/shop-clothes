@@ -3,16 +3,25 @@ import type { DB } from "../client";
 import type { Product } from "@/domain/entities/product.entity";
 import type { Sku } from "@/domain/value-objects/sku.vo";
 import { left, right, type Either } from "@/core/either";
+import {
+  cursorPageOf,
+  type CursorPage,
+  type CursorPageRequest,
+} from "@/core/pagination";
 import { SkuAlreadyInUseError } from "@/domain/errors/product.errors";
 import { CategoryNotFoundError } from "@/domain/errors/category.errors";
-import type { ProductWriteError } from "@/domain/repositories/product.repository";
+import type {
+  ProductCursor,
+  ProductFilter,
+  ProductWriteError,
+} from "@/domain/repositories/product.repository";
 import { products } from "../drizzle/schema";
 import { ProductMapper } from "../mappers/product.mapper";
 import {
   getForeignKeyViolationConstraint,
   getUniqueViolationConstraint,
 } from "../helpers/constraint-violation";
-import { eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
 /** Nomes das constraints em contracts/db/migrations/0003_create_catalog_tables.sql. */
 const SKU_UNIQUE_CONSTRAINT = "products_sku_key";
@@ -20,6 +29,33 @@ const CATEGORY_FOREIGN_KEY = "products_category_id_fkey";
 
 export class DrizzleProductRepository implements ProductRepository {
   constructor(private readonly db: DB) {}
+
+  async find(
+    { categoryId, onlyActive }: ProductFilter,
+    { after, pageSize }: CursorPageRequest<ProductCursor>,
+  ): Promise<CursorPage<Product, ProductCursor>> {
+    const rows = await this.db
+      .select()
+      .from(products)
+      .where(
+        and(
+          categoryId === undefined ? undefined : eq(products.categoryId, categoryId),
+          onlyActive ? eq(products.active, true) : undefined,
+          // Keyset: logo depois do último item da página anterior, na mesma ordem do ORDER BY.
+          after === undefined
+            ? undefined
+            : sql`(${products.name}, ${products.id}) > (${after.name}, ${after.id})`,
+        ),
+      )
+      .orderBy(asc(products.name), asc(products.id)) // id desempata: chave única
+      .limit(pageSize + 1); // o item a mais só diz se há próxima página
+
+    return cursorPageOf(
+      rows.map((row) => ProductMapper.toDomain(row)),
+      pageSize,
+      (product) => ({ name: product.name.value, id: product.id }),
+    );
+  }
 
   async findById(id: string): Promise<Product | null> {
     const [row] = await this.db

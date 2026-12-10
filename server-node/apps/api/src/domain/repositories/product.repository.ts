@@ -1,4 +1,5 @@
 import type { Either } from "@/core/either";
+import type { CursorPage, CursorPageRequest } from "@/core/pagination";
 import type { Product } from "@/domain/entities/product.entity";
 import type { CategoryNotFoundError } from "@/domain/errors/category.errors";
 import type { SkuAlreadyInUseError } from "@/domain/errors/product.errors";
@@ -7,7 +8,25 @@ import type { Sku } from "@/domain/value-objects/sku.vo";
 /** O que pode dar errado ao gravar um produto por causa de outra escrita concorrente. */
 export type ProductWriteError = SkuAlreadyInUseError | CategoryNotFoundError;
 
+/** Chave de ordenação da listagem: o cursor da próxima página. */
+export interface ProductCursor {
+  name: string;
+  id: string;
+}
+
+export interface ProductFilter {
+  /** Só os produtos desta categoria (filhas diretas não entram). */
+  categoryId?: string;
+  /** true: só os que estão à venda (catálogo da loja). */
+  onlyActive: boolean;
+}
+
 export interface ProductRepository {
+  /** Uma página dos produtos do filtro, ordenados por nome (`name, id`: o id desempata). */
+  find(
+    filter: ProductFilter,
+    page: CursorPageRequest<ProductCursor>,
+  ): Promise<CursorPage<Product, ProductCursor>>;
   findById(id: string): Promise<Product | null>;
   /** Sem ordem garantida (como um `WHERE id IN (...)`); ids inexistentes são ignorados. */
   findByIds(ids: string[]): Promise<Product[]>;

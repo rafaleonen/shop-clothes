@@ -1,0 +1,100 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { CreateProduct } from "@/application/use-cases/product/create-product.use-case";
+import { LoadProductById } from "@/application/use-cases/product/load-product-by-id.use-case";
+import { LoadProductBySku } from "@/application/use-cases/product/load-product-by-sku.use-case";
+import { LoadProducts } from "@/application/use-cases/product/load-products.use-case";
+import { UpdateProduct } from "@/application/use-cases/product/update-product.use-case";
+import { makeCategory } from "@test/factories/make-category";
+import { makeProduct } from "@test/factories/make-product";
+import { FixedClock } from "@test/fakes/fixed-clock";
+import { InMemoryUnitOfWork } from "@test/fakes/in-memory-unit-of-work";
+import { ReplySpy } from "@test/fakes/reply-spy";
+import { productName, sku } from "@test/helpers/value-objects";
+import { InMemoryCategoryRepository } from "@test/repositories/in-memory-category.repository";
+import { InMemoryProductRepository } from "@test/repositories/in-memory-product.repository";
+import { ProductController } from "./product.controller";
+
+const CATEGORY = "00000000-0000-4000-8000-000000000001";
+const PRODUCT = "00000000-0000-4000-8000-000000000011";
+const NOW = new Date("2026-01-01T10:00:00Z");
+
+describe("ProductController", () => {
+  let spy: ReplySpy;
+  let sut: ProductController;
+
+  beforeEach(() => {
+    const categories = new InMemoryCategoryRepository([makeCategory({}, CATEGORY)]);
+    const products = new InMemoryProductRepository(
+      [
+        makeProduct({ categoryId: CATEGORY }, PRODUCT), // Camiseta Básica, CAM-001, 4990
+        makeProduct(
+          { categoryId: CATEGORY, name: productName("Antiga"), sku: sku("ANT-001"), active: false },
+          "inativo",
+        ),
+      ],
+      categories,
+    );
+    const uow = new InMemoryUnitOfWork({ categories, products });
+    const clock = new FixedClock(NOW);
+    spy = new ReplySpy();
+    sut = new ProductController({
+      create: new CreateProduct(uow, { generate: () => "product-new" }, clock),
+      update: new UpdateProduct(products, categories, clock),
+      list: new LoadProducts(products),
+      findById: new LoadProductById(products),
+      findBySku: new LoadProductBySku(products),
+    });
+  });
+
+  it("list: página dos ativos, apresentados (preço em centavos, datas ISO)", async () => {
+    const page = await sut.list({ pageSize: 10 });
+
+    expect(page).toMatchObject({ pageSize: 10, nextCursor: null });
+    expect(page.items).toEqual([
+      {
+        id: PRODUCT,
+        categoryId: CATEGORY,
+        sku: "CAM-001",
+        name: "Camiseta Básica",
+        description: "Camiseta de algodão",
+        priceCents: 4990,
+        active: true,
+        createdAt: NOW.toISOString(),
+        updatedAt: NOW.toISOString(),
+      },
+    ]);
+  });
+
+  it("findBySku inexistente → 404", async () => {
+    await sut.findBySku({ sku: "XYZ-999" }, spy.reply);
+
+    expect(spy.statusCode).toBe(404);
+    expect(spy.body).toMatchObject({ code: "product_not_found" });
+  });
+
+  it("create: 201 com o produto; descrição ausente vira vazia", async () => {
+    await sut.create({ categoryId: CATEGORY, sku: "cal-001", name: "Calça", priceCents: 9990 }, spy.reply);
+
+    expect(spy.statusCode).toBe(201);
+    expect(spy.body).toMatchObject({ id: "product-new", sku: "CAL-001", description: "", active: true });
+  });
+
+  it("create com SKU em uso → 409", async () => {
+    await sut.create({ categoryId: CATEGORY, sku: "CAM-001", name: "Outra", priceCents: 1 }, spy.reply);
+
+    expect(spy.statusCode).toBe(409);
+  });
+
+  it("update: repassa só os campos enviados", async () => {
+    const body = await sut.update({ id: PRODUCT }, { active: false }, spy.reply);
+
+    expect(body).toMatchObject({ name: "Camiseta Básica", priceCents: 4990, active: false });
+  });
+
+  it("update com preço fracionado → 422 (Money)", async () => {
+    await sut.update({ id: PRODUCT }, { priceCents: 10.5 }, spy.reply);
+
+    expect(spy.statusCode).toBe(422);
+    expect(spy.body).toMatchObject({ field: "Money" });
+  });
+});

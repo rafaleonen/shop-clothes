@@ -10,10 +10,14 @@ import { FakeRefreshTokenGenerator } from "@test/fakes/fake-refresh-token-genera
 import { FakeTokenGenerator } from "@test/fakes/fake-token-generator";
 import { FixedClock } from "@test/fakes/fixed-clock";
 import { InMemoryUnitOfWork } from "@test/fakes/in-memory-unit-of-work";
+import { InMemoryCartRepository } from "@test/repositories/in-memory-cart.repository";
+import type { CartRepository } from "@/domain/repositories/cart.repository";
 
 export interface TestAppOptions {
   /** Repositórios em memória a usar; os ausentes nascem vazios. */
   repositories?: Partial<Repositories>;
+  /** Carrinhos (no app real, Redis). Padrão: vazio. */
+  carts?: CartRepository;
   /** Padrão: FixedClock em 2026-01-01T10:00:00Z. */
   clock?: Clock;
 }
@@ -28,11 +32,17 @@ export interface TestAppOptions {
  */
 export function makeTestApp({
   repositories = {},
+  carts = new InMemoryCartRepository(),
   clock = new FixedClock(),
 }: TestAppOptions = {}) {
   const config = loadConfig({ NODE_ENV: "test", LOG_LEVEL: "silent" });
+  // A mesma UnitOfWork entrega os repositórios: o que um caso de uso grava numa transação
+  // aparece nas leituras das outras rotas.
+  const unitOfWork = new InMemoryUnitOfWork(repositories);
   const http = createHttpDependencies({
-    repositories: new InMemoryUnitOfWork(repositories).repositories,
+    repositories: unitOfWork.repositories,
+    carts,
+    unitOfWork,
     idGenerator: new UuidIdGenerator(),
     tokens: new FakeTokenGenerator(),
     hasher: new FakeHasher(),

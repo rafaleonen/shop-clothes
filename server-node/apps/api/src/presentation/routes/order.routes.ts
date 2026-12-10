@@ -1,0 +1,139 @@
+import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
+import type { OrderController } from "@/presentation/controllers/order.controller";
+import { requireAuth, type AuthenticateHook } from "@/presentation/plugins/authenticate";
+import { pageSchema } from "@/presentation/schemas/pagination.schemas";
+import {
+  errorResponseSchema,
+  validationErrorResponseSchema,
+} from "@/presentation/schemas/error.schemas";
+import {
+  listMyOrdersQuerySchema,
+  listOrdersQuerySchema,
+  orderIdParamsSchema,
+  orderSchema,
+  placeOrderBodySchema,
+} from "@/presentation/schemas/order.schemas";
+
+export interface OrderRoutesOptions {
+  controller: OrderController;
+  /** Access token da loja: checkout e os pedidos do próprio usuário (`/orders/me`). */
+  authenticateStore: AuthenticateHook;
+  /** Access token do painel: todos os pedidos. */
+  authenticateAdmin: AuthenticateHook;
+}
+
+const tags = ["orders"];
+const bearer = { security: [{ bearerAuth: [] }] };
+
+/**
+ * Mesmo desenho de `/users`:
+ * - loja: `POST /orders` (checkout do carrinho), `GET /orders/me`, `GET /orders/me/:id`;
+ * - painel: `GET /orders`, `GET /orders/:id`.
+ *
+ * O status muda pelos eventos (workers, delivery), não por estas rotas.
+ * `/orders/me` (estática) tem prioridade sobre `/orders/:id`.
+ */
+export const orderRoutes: FastifyPluginAsyncZod<OrderRoutesOptions> = async (
+  app,
+  { controller, authenticateStore, authenticateAdmin },
+) => {
+  app.post(
+    "/orders",
+    {
+      onRequest: authenticateStore,
+      schema: {
+        ...bearer,
+        tags,
+        summary: "Checkout: o carrinho vira um pedido pendente e o estoque é reservado",
+        body: placeOrderBodySchema,
+        response: {
+          201: orderSchema,
+          400: validationErrorResponseSchema,
+          401: errorResponseSchema,
+          404: errorResponseSchema.describe("Produto do carrinho não existe mais"),
+          409: errorResponseSchema.describe("Produto fora de venda ou sem estoque"),
+          422: errorResponseSchema.describe("Carrinho vazio ou cartão inválido"),
+        },
+      },
+    },
+    (request, reply) => controller.place(requireAuth(request).sub, request.body, reply),
+  );
+
+  app.get(
+    "/orders/me",
+    {
+      onRequest: authenticateStore,
+      schema: {
+        ...bearer,
+        tags,
+        summary: "Pedidos do usuário logado, do mais recente para o mais antigo",
+        querystring: listMyOrdersQuerySchema,
+        response: {
+          200: pageSchema(orderSchema),
+          400: validationErrorResponseSchema,
+          401: errorResponseSchema,
+        },
+      },
+    },
+    (request) => controller.listMine(requireAuth(request).sub, request.query),
+  );
+
+  app.get(
+    "/orders/me/:id",
+    {
+      onRequest: authenticateStore,
+      schema: {
+        ...bearer,
+        tags,
+        summary: "Um pedido do usuário logado (o de outro usuário responde 404)",
+        params: orderIdParamsSchema,
+        response: {
+          200: orderSchema,
+          400: validationErrorResponseSchema,
+          401: errorResponseSchema,
+          404: errorResponseSchema,
+        },
+      },
+    },
+    (request, reply) => controller.findMine(requireAuth(request).sub, request.params, reply),
+  );
+
+  app.get(
+    "/orders",
+    {
+      onRequest: authenticateAdmin,
+      schema: {
+        ...bearer,
+        tags,
+        summary: "Todos os pedidos, filtráveis por cliente e status (admin)",
+        querystring: listOrdersQuerySchema,
+        response: {
+          200: pageSchema(orderSchema),
+          400: validationErrorResponseSchema,
+          401: errorResponseSchema,
+        },
+      },
+    },
+    (request) => controller.list(request.query),
+  );
+
+  app.get(
+    "/orders/:id",
+    {
+      onRequest: authenticateAdmin,
+      schema: {
+        ...bearer,
+        tags,
+        summary: "Busca qualquer pedido pelo id (admin)",
+        params: orderIdParamsSchema,
+        response: {
+          200: orderSchema,
+          400: validationErrorResponseSchema,
+          401: errorResponseSchema,
+          404: errorResponseSchema,
+        },
+      },
+    },
+    (request, reply) => controller.findById(request.params, reply),
+  );
+};

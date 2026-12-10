@@ -103,11 +103,26 @@ describe("DrizzleUserRepository", () => {
         ),
       );
 
-      const customers = await repository.find(UserRoleEnum.Customer);
-      const admins = await repository.find(UserRoleEnum.Admin);
+      const firstPage = { pageSize: 10 };
+      const customers = await repository.find(UserRoleEnum.Customer, firstPage);
+      const admins = await repository.find(UserRoleEnum.Admin, firstPage);
 
-      expect(customers.map((u) => u.name.value)).toEqual(["João Souza", "Maria Silva"]);
-      expect(admins.map((u) => u.id)).toEqual(["00000000-0000-4000-8000-000000000003"]);
+      expect(customers.items.map((u) => u.name.value)).toEqual(["João Souza", "Maria Silva"]);
+      expect(customers.nextCursor).toBeNull();
+      expect(admins.items.map((u) => u.id)).toEqual(["00000000-0000-4000-8000-000000000003"]);
+    });
+
+    it("keyset: a próxima página começa depois do (nome, id) do cursor", async () => {
+      expectRight(await repository.create(maria()));
+      expectRight(await repository.create(joao()));
+
+      const first = await repository.find(UserRoleEnum.Customer, { pageSize: 1 });
+      expect(first.nextCursor).toMatchObject({ name: "João Souza" });
+
+      const after = first.nextCursor!;
+      const second = await repository.find(UserRoleEnum.Customer, { after, pageSize: 1 });
+      expect(second.items.map((u) => u.name.value)).toEqual(["Maria Silva"]);
+      expect(second.nextCursor).toBeNull();
     });
   });
 

@@ -142,13 +142,27 @@ describe("rotas de usuários", () => {
       const res = await app.inject({ method: "GET", url: "/users", headers: AS_ADMIN });
 
       expect(res.statusCode).toBe(200);
-      expect(res.json<{ id: string }[]>().map((u) => u.id)).toEqual([JOAO, MARIA]);
+      const body = res.json<{ items: { id: string }[] }>();
+      expect(body.items.map((u) => u.id)).toEqual([JOAO, MARIA]);
+      expect(body).toMatchObject({ pageSize: 10, nextCursor: null });
     });
 
     it("GET /users?role=ADMIN: só os admins", async () => {
       const res = await app.inject({ method: "GET", url: "/users?role=ADMIN", headers: AS_ADMIN });
 
-      expect(res.json<{ id: string }[]>().map((u) => u.id)).toEqual([CARLOS]);
+      expect(res.json<{ items: { id: string }[] }>().items.map((u) => u.id)).toEqual([CARLOS]);
+    });
+
+    it("GET /users?pageSize=1: segue o nextCursor", async () => {
+      const first = await app.inject({ method: "GET", url: "/users?pageSize=1", headers: AS_ADMIN });
+      const { nextCursor } = first.json<{ nextCursor: string }>();
+
+      const second = await app.inject({
+        method: "GET",
+        url: `/users?pageSize=1&cursor=${nextCursor}`,
+        headers: AS_ADMIN,
+      });
+      expect(second.json()).toMatchObject({ items: [{ id: MARIA }], nextCursor: null });
     });
 
     it("GET /users?role=OUTRO → 400", async () => {

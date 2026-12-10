@@ -3,27 +3,51 @@ import type { Hasher } from "@/application/ports/hasher";
 import type { IdGenerator } from "@/application/ports/id-generator";
 import type { RefreshTokenGenerator } from "@/application/ports/refresh-token-generator";
 import type { TokenGenerator } from "@/application/ports/token-generator";
-import type { Repositories } from "@/application/ports/unit-of-work";
+import type { Repositories, UnitOfWork } from "@/application/ports/unit-of-work";
+import { AddCartItem } from "@/application/use-cases/cart/add-cart-item.use-case";
+import { ChangeCartItemQuantity } from "@/application/use-cases/cart/change-cart-item-quantity.use-case";
+import { ClearCart } from "@/application/use-cases/cart/clear-cart.use-case";
+import { LoadCart } from "@/application/use-cases/cart/load-cart.use-case";
+import { RemoveCartItem } from "@/application/use-cases/cart/remove-cart-item.use-case";
 import { CreateCategory } from "@/application/use-cases/category/create-category.use-case";
 import { DeleteCategory } from "@/application/use-cases/category/delete-category.use-case";
 import { LoadCategories } from "@/application/use-cases/category/load-categories.use-case";
 import { LoadCategoryById } from "@/application/use-cases/category/load-category-by-id.use-case";
 import { LoadCategoryBySlug } from "@/application/use-cases/category/load-category-by-slug.use-case";
 import { UpdateCategory } from "@/application/use-cases/category/update-category.use-case";
+import { LoadOrderById } from "@/application/use-cases/order/load-order-by-id.use-case";
+import { LoadOrders } from "@/application/use-cases/order/load-orders.use-case";
+import { PlaceOrder } from "@/application/use-cases/order/place-order.use-case";
+import { CreateProduct } from "@/application/use-cases/product/create-product.use-case";
+import { LoadProductById } from "@/application/use-cases/product/load-product-by-id.use-case";
+import { LoadProductBySku } from "@/application/use-cases/product/load-product-by-sku.use-case";
+import { LoadProducts } from "@/application/use-cases/product/load-products.use-case";
+import { UpdateProduct } from "@/application/use-cases/product/update-product.use-case";
 import { Login } from "@/application/use-cases/sessions/login.use-case";
 import { Logout } from "@/application/use-cases/sessions/logout.use-case";
 import { RefreshSession } from "@/application/use-cases/sessions/refresh-session.use-case";
 import { SessionIssuer } from "@/application/use-cases/sessions/session-issuer";
 import { Signup } from "@/application/use-cases/sessions/signup.use-case";
+import { LoadStockByProduct } from "@/application/use-cases/stock/load-stock-by-product.use-case";
+import { LoadStockByProducts } from "@/application/use-cases/stock/load-stock-by-products.use-case";
+import { RestockProduct } from "@/application/use-cases/stock/restock-product.use-case";
+import { WriteOffStock } from "@/application/use-cases/stock/write-off-stock.use-case";
 import { ChangeUserPassword } from "@/application/use-cases/user/change-user-password.use-case";
 import { CreateUser } from "@/application/use-cases/user/create-user.use-case";
 import { LoadUserByEmail } from "@/application/use-cases/user/load-user-by-email.use-case";
 import { LoadUserById } from "@/application/use-cases/user/load-user-by-id.use-case";
 import { LoadUsers } from "@/application/use-cases/user/load-users.use-case";
 import { UpdateUser } from "@/application/use-cases/user/update-user.use-case";
+import type { CartRepository } from "@/domain/repositories/cart.repository";
 import { CategoryHierarchyService } from "@/domain/services/category-hierarchy.service";
+import { OrderPricingService } from "@/domain/services/order-pricing.service";
+import { StockAllocationService } from "@/domain/services/stock-allocation.service";
+import { CartController } from "@/presentation/controllers/cart.controller";
 import { CategoryController } from "@/presentation/controllers/category.controller";
+import { OrderController } from "@/presentation/controllers/order.controller";
+import { ProductController } from "@/presentation/controllers/product.controller";
 import { SessionController } from "@/presentation/controllers/session.controller";
+import { StockController } from "@/presentation/controllers/stock.controller";
 import { UserController } from "@/presentation/controllers/user.controller";
 import { HttpOnlyCookie } from "@/presentation/cookie/http-only-cookie";
 import {
@@ -36,6 +60,10 @@ export interface HttpDependencies {
   authenticate: { store: AuthenticateHook; admin: AuthenticateHook };
   controllers: {
     categories: CategoryController;
+    products: ProductController;
+    orders: OrderController;
+    stock: StockController;
+    carts: CartController;
     users: UserController;
     sessions: SessionController;
   };
@@ -43,6 +71,10 @@ export interface HttpDependencies {
 
 export interface HttpDependenciesInput {
   repositories: Repositories;
+  /** Carrinhos (Redis): fora da UnitOfWork do Postgres. */
+  carts: CartRepository;
+  /** Para os casos de uso que gravam mais de um agregado (ex.: produto + saldo de estoque). */
+  unitOfWork: UnitOfWork;
   idGenerator: IdGenerator;
   tokens: TokenGenerator;
   hasher: Hasher;
@@ -60,6 +92,8 @@ export interface HttpDependenciesInput {
  */
 export function createHttpDependencies({
   repositories,
+  carts,
+  unitOfWork,
   idGenerator,
   tokens,
   hasher,
@@ -68,7 +102,7 @@ export function createHttpDependencies({
   refreshTokenTtlSeconds,
   secureCookies,
 }: HttpDependenciesInput): HttpDependencies {
-  const { categories, users, refreshTokens } = repositories;
+  const { categories, products, orders, stock, users, refreshTokens } = repositories;
   const refreshTokenTtlMs = refreshTokenTtlSeconds * 1000;
 
   const createUser = new CreateUser(users, idGenerator, hasher, clock);
@@ -102,6 +136,39 @@ export function createHttpDependencies({
         list: new LoadCategories(categories),
         findById: new LoadCategoryById(categories),
         findBySlug: new LoadCategoryBySlug(categories),
+      }),
+      products: new ProductController({
+        create: new CreateProduct(unitOfWork, idGenerator, clock),
+        update: new UpdateProduct(products, categories, clock),
+        list: new LoadProducts(products),
+        findById: new LoadProductById(products),
+        findBySku: new LoadProductBySku(products),
+      }),
+      orders: new OrderController({
+        place: new PlaceOrder(
+          carts,
+          products,
+          unitOfWork,
+          new OrderPricingService(),
+          new StockAllocationService(),
+          idGenerator,
+          clock,
+        ),
+        list: new LoadOrders(orders),
+        findById: new LoadOrderById(orders),
+      }),
+      stock: new StockController({
+        findByProduct: new LoadStockByProduct(stock),
+        findByProducts: new LoadStockByProducts(stock),
+        restock: new RestockProduct(stock, clock),
+        writeOff: new WriteOffStock(stock, clock),
+      }),
+      carts: new CartController({
+        load: new LoadCart(carts),
+        add: new AddCartItem(carts, products),
+        changeQuantity: new ChangeCartItemQuantity(carts),
+        remove: new RemoveCartItem(carts),
+        clear: new ClearCart(carts),
       }),
       users: new UserController({
         list: new LoadUsers(users),

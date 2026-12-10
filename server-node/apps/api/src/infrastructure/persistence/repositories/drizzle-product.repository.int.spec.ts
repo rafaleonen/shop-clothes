@@ -23,6 +23,7 @@ const PANTS_ID = "00000000-0000-4000-8000-000000000012";
 const MISSING_ID = "00000000-0000-4000-8000-0000000000ff";
 
 const CREATED_AT = new Date("2026-01-01T10:00:00Z");
+const FIRST_PAGE = { pageSize: 10 };
 
 const shirt = (override: Parameters<typeof makeProduct>[0] = {}) =>
   makeProduct({ categoryId: CATEGORY_ID, ...override }, SHIRT_ID);
@@ -149,6 +150,93 @@ describe("DrizzleProductRepository", () => {
 
     it("só ids inexistentes devolve lista vazia", async () => {
       expect(await repository.findByIds([MISSING_ID])).toEqual([]);
+    });
+  });
+
+  describe("find", () => {
+    beforeEach(async () => {
+      expectRight(await repository.create(shirt()));
+      expectRight(await repository.create(pants({ categoryId: OTHER_CATEGORY_ID })));
+      expectRight(
+        await repository.create(
+          makeProduct(
+            { categoryId: CATEGORY_ID, sku: sku("ANT-001"), name: productName("Antiga"), active: false },
+            MISSING_ID,
+          ),
+        ),
+      );
+    });
+
+    const ids = (page: { items: readonly { id: string }[] }) => page.items.map((p) => p.id);
+
+    it("só os ativos, ordenados por nome", async () => {
+      const found = await repository.find({ onlyActive: true }, FIRST_PAGE);
+
+      expect(ids(found)).toEqual([PANTS_ID, SHIRT_ID]);
+      expect(found.nextCursor).toBeNull();
+    });
+
+    it("inclui os inativos quando onlyActive é false", async () => {
+      const found = await repository.find({ onlyActive: false }, FIRST_PAGE);
+
+      expect(ids(found)).toEqual([MISSING_ID, PANTS_ID, SHIRT_ID]);
+    });
+
+    it("filtra pela categoria", async () => {
+      const found = await repository.find({ categoryId: CATEGORY_ID, onlyActive: false }, FIRST_PAGE);
+
+      expect(ids(found)).toEqual([MISSING_ID, SHIRT_ID]);
+    });
+
+    it("keyset: a próxima página começa depois do (nome, id) do cursor", async () => {
+      const first = await repository.find({ onlyActive: false }, { pageSize: 2 });
+      expect(ids(first)).toEqual([MISSING_ID, PANTS_ID]);
+      expect(first.nextCursor).toEqual({ name: "Calça Jeans", id: PANTS_ID });
+
+      const after = first.nextCursor!;
+      const second = await repository.find({ onlyActive: false }, { after, pageSize: 2 });
+      expect(ids(second)).toEqual([SHIRT_ID]);
+      expect(second.nextCursor).toBeNull();
+    });
+
+    it("nome repetido: o id desempata, sem repetir nem pular", async () => {
+      const twinId = "00000000-0000-4000-8000-000000000010"; // menor que SHIRT_ID
+      expectRight(
+        await repository.create(
+          makeProduct(
+            { categoryId: CATEGORY_ID, sku: sku("CAM-002"), name: productName("Camiseta Básica") },
+            twinId,
+          ),
+        ),
+      );
+
+      const first = await repository.find({ onlyActive: true }, { pageSize: 2 });
+      const after = first.nextCursor!;
+      const second = await repository.find({ onlyActive: true }, { after, pageSize: 2 });
+
+      expect([...ids(first), ...ids(second)]).toEqual([PANTS_ID, twinId, SHIRT_ID]);
+    });
+
+    it("um produto criado antes do cursor não aparece de novo na página seguinte", async () => {
+      const first = await repository.find({ onlyActive: false }, { pageSize: 2 });
+      expectRight(
+        await repository.create(
+          makeProduct(
+            { categoryId: CATEGORY_ID, sku: sku("AAA-001"), name: productName("Agasalho") },
+            "00000000-0000-4000-8000-000000000019",
+          ),
+        ),
+      );
+
+      const after = first.nextCursor!;
+      const second = await repository.find({ onlyActive: false }, { after, pageSize: 2 });
+      expect(ids(second)).toEqual([SHIRT_ID]); // com OFFSET viria PANTS_ID de novo
+    });
+
+    it("categoria sem produtos devolve página vazia", async () => {
+      expect(
+        await repository.find({ categoryId: MISSING_CATEGORY_ID, onlyActive: true }, FIRST_PAGE),
+      ).toEqual({ items: [], nextCursor: null });
     });
   });
 

@@ -1,8 +1,15 @@
+import {
+  paginateAfter,
+  type CursorPage,
+  type CursorPageRequest,
+} from "@/core/pagination";
 import { left, right, type Either } from "@/core/either";
 import { Product } from "@/domain/entities/product.entity";
 import { CategoryNotFoundError } from "@/domain/errors/category.errors";
 import { SkuAlreadyInUseError } from "@/domain/errors/product.errors";
 import type {
+  ProductCursor,
+  ProductFilter,
   ProductRepository,
   ProductWriteError,
 } from "@/domain/repositories/product.repository";
@@ -15,6 +22,7 @@ import type { InMemoryCategoryRepository } from "./in-memory-category.repository
  * - SKU único (constraint products_sku_key) → SkuAlreadyInUseError;
  * - FK da categoria (products_category_id_fkey) → CategoryNotFoundError, **só se** receber o
  *   repositório de categorias; sem ele, a categoria não é conferida (testes só de produto);
+ * - find ordenado por nome;
  * - findByIds sem ordem garantida (devolve na ordem de inserção, não na dos ids);
  * - update não altera createdAt.
  */
@@ -36,6 +44,21 @@ export class InMemoryProductRepository implements ProductRepository {
   /** Cópias de tudo o que está gravado, para asserções. */
   get items(): Product[] {
     return [...this.rows.values()].map((p) => clone(p));
+  }
+
+  find(
+    { categoryId, onlyActive }: ProductFilter,
+    page: CursorPageRequest<ProductCursor>,
+  ): Promise<CursorPage<Product, ProductCursor>> {
+    const keyOf = (p: Product): ProductCursor => ({ name: p.name.value, id: p.id });
+    const compare = (a: ProductCursor, b: ProductCursor) =>
+      a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+    const matching = [...this.rows.values()]
+      .filter((p) => categoryId === undefined || p.categoryId === categoryId)
+      .filter((p) => !onlyActive || p.isActive)
+      .sort((a, b) => compare(keyOf(a), keyOf(b)))
+      .map((p) => clone(p));
+    return Promise.resolve(paginateAfter(matching, page, keyOf, compare));
   }
 
   findById(id: string): Promise<Product | null> {

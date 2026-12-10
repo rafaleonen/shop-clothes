@@ -1,0 +1,122 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { LoadOrderById } from "@/application/use-cases/order/load-order-by-id.use-case";
+import { LoadOrders } from "@/application/use-cases/order/load-orders.use-case";
+import { PlaceOrder } from "@/application/use-cases/order/place-order.use-case";
+import { OrderStatusEnum } from "@/domain/enums/order.enums";
+import { OrderPricingService } from "@/domain/services/order-pricing.service";
+import { StockAllocationService } from "@/domain/services/stock-allocation.service";
+import { makeCart } from "@test/factories/make-cart";
+import { makeOrder } from "@test/factories/make-order";
+import { makeProduct } from "@test/factories/make-product";
+import { makeStockItem } from "@test/factories/make-stock-item";
+import { FixedClock } from "@test/fakes/fixed-clock";
+import { InMemoryUnitOfWork } from "@test/fakes/in-memory-unit-of-work";
+import { ReplySpy } from "@test/fakes/reply-spy";
+import { SequentialIdGenerator } from "@test/fakes/sequential-id-generator";
+import { InMemoryCartRepository } from "@test/repositories/in-memory-cart.repository";
+import { InMemoryOrderRepository } from "@test/repositories/in-memory-order.repository";
+import { InMemoryProductRepository } from "@test/repositories/in-memory-product.repository";
+import { InMemoryStockRepository } from "@test/repositories/in-memory-stock.repository";
+import { decodeCursor } from "@/presentation/pagination/cursor";
+import { OrderController } from "./order.controller";
+
+const NOW = new Date("2026-01-01T10:00:00Z");
+const FIRST_PAGE = { pageSize: 10 };
+
+describe("OrderController", () => {
+  let spy: ReplySpy;
+  let sut: OrderController;
+
+  beforeEach(() => {
+    const products = new InMemoryProductRepository([makeProduct({}, "product-1")]);
+    const orders = new InMemoryOrderRepository([
+      makeOrder({ userId: "ana", status: OrderStatusEnum.Paid }, "order-ana"),
+      makeOrder({ userId: "bruno" }, "order-bruno"),
+    ]);
+    const uow = new InMemoryUnitOfWork({
+      products,
+      orders,
+      stock: new InMemoryStockRepository([makeStockItem({}, "product-1")]),
+    });
+    spy = new ReplySpy();
+    sut = new OrderController({
+      place: new PlaceOrder(
+        new InMemoryCartRepository([makeCart({}, "ana")]), // 2× product-1
+        products,
+        uow,
+        new OrderPricingService(),
+        new StockAllocationService(),
+        new SequentialIdGenerator(),
+        new FixedClock(NOW),
+      ),
+      list: new LoadOrders(orders),
+      findById: new LoadOrderById(orders),
+    });
+  });
+
+  it("place: 201 com o pedido apresentado (centavos, datas ISO, sem version)", async () => {
+    await sut.place("ana", { cardLast4: "0001" }, spy.reply);
+
+    expect(spy.statusCode).toBe(201);
+    expect(spy.body).toMatchObject({
+      userId: "ana",
+      status: "PENDING",
+      totalCents: 9980,
+      cardLast4: "0001",
+      placedAt: NOW.toISOString(),
+      paidAt: null,
+      items: [{ productId: "product-1", sku: "CAM-001", unitPriceCents: 4990, quantity: 2, subtotalCents: 9980 }],
+    });
+    expect(spy.body).not.toHaveProperty("version");
+  });
+
+  it("place sem carrinho → 422 (empty_cart)", async () => {
+    await sut.place("bruno", { cardLast4: "0001" }, spy.reply);
+
+    expect(spy.statusCode).toBe(422);
+    expect(spy.body).toMatchObject({ code: "empty_cart" });
+  });
+
+  it("listMine: só os do usuário, com o filtro de status", async () => {
+    expect((await sut.listMine("ana", FIRST_PAGE)).items.map((o) => o.id)).toEqual(["order-ana"]);
+    expect(await sut.listMine("ana", { ...FIRST_PAGE, status: OrderStatusEnum.Pending })).toEqual({
+      items: [],
+      pageSize: 10,
+      nextCursor: null,
+    });
+  });
+
+  it("findMine de outro usuário → 404", async () => {
+    await sut.findMine("ana", { id: "order-bruno" }, spy.reply);
+
+    expect(spy.statusCode).toBe(404);
+    expect(spy.body).toMatchObject({ code: "order_not_found" });
+  });
+
+  it("o nextCursor sai opaco e volta decodificado como chave", async () => {
+    const first = await sut.list({ pageSize: 1 });
+    expect(typeof first.nextCursor).toBe("string");
+
+    const key = decodeCursor(first.nextCursor ?? "") as { placedAt: string; id: string };
+    const second = await sut.list({
+      pageSize: 1,
+      cursor: { placedAt: new Date(key.placedAt), id: key.id },
+    });
+    expect([...first.items, ...second.items].map((o) => o.id).sort()).toEqual([
+      "order-ana",
+      "order-bruno",
+    ]);
+    expect(second.nextCursor).toBeNull();
+  });
+
+  it("list e findById (painel): qualquer usuário", async () => {
+    expect((await sut.list(FIRST_PAGE)).items.map((o) => o.id).sort()).toEqual([
+      "order-ana",
+      "order-bruno",
+    ]);
+    expect((await sut.list({ ...FIRST_PAGE, userId: "bruno" })).items.map((o) => o.id)).toEqual([
+      "order-bruno",
+    ]);
+    expect(await sut.findById({ id: "order-bruno" }, spy.reply)).toMatchObject({ userId: "bruno" });
+  });
+});

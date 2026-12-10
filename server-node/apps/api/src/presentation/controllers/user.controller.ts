@@ -5,6 +5,7 @@ import type { LoadUserById } from "@/application/use-cases/user/load-user-by-id.
 import type { LoadUsers } from "@/application/use-cases/user/load-users.use-case";
 import type { UpdateUser } from "@/application/use-cases/user/update-user.use-case";
 import { handleDomainError } from "@/presentation/errors/error-handler";
+import { presentPage } from "@/presentation/presenters/page.presenter";
 import { UserPresenter } from "@/presentation/presenters/user.presenter";
 import type {
   ChangePasswordBody,
@@ -28,9 +29,13 @@ export interface UserUseCases {
 export class UserController {
   constructor(private readonly useCases: UserUseCases) {}
 
-  async list({ role }: ListUsersQuery) {
-    const users = await this.useCases.list.execute(role ? { role } : {});
-    return users.map((user) => UserPresenter.toHttp(user));
+  async list({ role, cursor, pageSize }: ListUsersQuery) {
+    const users = await this.useCases.list.execute({
+      pageSize,
+      ...(cursor !== undefined && { cursor }),
+      ...(role !== undefined && { role }),
+    });
+    return presentPage(users, pageSize, (user) => UserPresenter.toHttp(user));
   }
 
   async findById(userId: string, reply: FastifyReply) {

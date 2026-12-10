@@ -1,14 +1,22 @@
-import type { UserRepository } from "@/domain/repositories/user.repository";
+import type {
+  UserCursor,
+  UserRepository,
+} from "@/domain/repositories/user.repository";
 import type { DB } from "../client";
 import type { User } from "@/domain/entities/user.entity";
 import type { UserRole } from "@/domain/enums/user.enums";
 import type { Email } from "@/domain/value-objects/email.vo";
 import { left, right, type Either } from "@/core/either";
+import {
+  cursorPageOf,
+  type CursorPage,
+  type CursorPageRequest,
+} from "@/core/pagination";
 import { EmailAlreadyInUseError } from "@/domain/errors/user.errors";
 import { users } from "../drizzle/schema";
 import { UserMapper } from "../mappers/user.mapper";
 import { getUniqueViolationConstraint } from "../helpers/constraint-violation";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 
 /** Nome da constraint em contracts/db/migrations/0001_create_users_table.sql. */
 const EMAIL_UNIQUE_CONSTRAINT = "users_email_key";
@@ -16,14 +24,30 @@ const EMAIL_UNIQUE_CONSTRAINT = "users_email_key";
 export class DrizzleUserRepository implements UserRepository {
   constructor(private readonly db: DB) {}
 
-  async find(role: UserRole): Promise<User[]> {
+  async find(
+    role: UserRole,
+    { after, pageSize }: CursorPageRequest<UserCursor>,
+  ): Promise<CursorPage<User, UserCursor>> {
     const rows = await this.db
       .select()
       .from(users)
-      .where(eq(users.role, role))
-      .orderBy(asc(users.name));
+      .where(
+        and(
+          eq(users.role, role),
+          // Keyset: logo depois do último item da página anterior, na mesma ordem do ORDER BY.
+          after === undefined
+            ? undefined
+            : sql`(${users.name}, ${users.id}) > (${after.name}, ${after.id})`,
+        ),
+      )
+      .orderBy(asc(users.name), asc(users.id)) // id desempata: chave única
+      .limit(pageSize + 1); // o item a mais só diz se há próxima página
 
-    return rows.map((row) => UserMapper.toDomain(row));
+    return cursorPageOf(
+      rows.map((row) => UserMapper.toDomain(row)),
+      pageSize,
+      (user) => ({ name: user.name.value, id: user.id }),
+    );
   }
 
   async findById(id: string): Promise<User | null> {

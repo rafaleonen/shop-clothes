@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cursorQuerySchema, nameCursorSchema } from "./pagination.schemas";
 import { UserRoleEnum } from "@/domain/enums/user.enums";
 
 /**
@@ -18,7 +19,7 @@ export const userSchema = z.object({
 
 export const userIdParamsSchema = z.object({ id: z.uuid() });
 
-export const listUsersQuerySchema = z.object({
+export const listUsersQuerySchema = cursorQuerySchema(nameCursorSchema).extend({
   role: z.enum(UserRoleEnum).optional().describe("Padrão: CUSTOMER."),
 });
 

@@ -38,6 +38,7 @@ const PLACED_AT = new Date("2026-01-01T10:00:00Z");
 const T1 = new Date("2026-01-01T10:05:00.123Z");
 const T2 = new Date("2026-01-01T11:00:00Z");
 const T3 = new Date("2026-01-02T11:00:00Z");
+const FIRST_PAGE = { pageSize: 10 };
 
 const shirtItem = () =>
   makeOrderItem(
@@ -201,6 +202,94 @@ describe("DrizzleOrderRepository", () => {
       ).rejects.toThrow();
 
       expect(await repository.findById(ORDER_ID)).toBeNull();
+    });
+  });
+
+  describe("find", () => {
+    const OTHER_USER_ID = "00000000-0000-4000-8000-000000000003";
+    const OLD_ORDER_ID = "00000000-0000-4000-8000-000000000022";
+    const OTHER_ORDER_ID = "00000000-0000-4000-8000-000000000023";
+
+    /** Pedido de um item só (cada pedido precisa de ids de item próprios). */
+    const orderOf = (id: string, userId: string, placedAt: Date, itemId: string) =>
+      makeOrder(
+        {
+          userId,
+          placedAt,
+          lines: makeOrderLines([
+            makeOrderItem({ productId: SHIRT_ID, sku: sku("CAM-001") }, itemId),
+          ]),
+        },
+        id,
+      );
+
+    beforeEach(async () => {
+      expectRight(
+        await new DrizzleUserRepository(database.db).create(
+          makeUser({ email: email("joao@example.com") }, OTHER_USER_ID),
+        ),
+      );
+      await repository.create(placeOrder()); // USER_ID, PLACED_AT, 2 itens
+      await repository.create(
+        orderOf(OLD_ORDER_ID, USER_ID, new Date("2025-12-01T10:00:00Z"), "00000000-0000-4000-8000-000000000033"),
+      );
+      await repository.create(
+        orderOf(OTHER_ORDER_ID, OTHER_USER_ID, T2, "00000000-0000-4000-8000-000000000034"),
+      );
+      const paid = await load(OLD_ORDER_ID);
+      expectRight(paid.markPaid("pay-1", T1));
+      expectRight(await repository.update(paid));
+    });
+
+    it("sem filtro: todos, do mais recente para o mais antigo, com os itens de cada um", async () => {
+      const found = await repository.find({}, FIRST_PAGE);
+
+      expect(found.items.map((o) => o.id)).toEqual([OTHER_ORDER_ID, ORDER_ID, OLD_ORDER_ID]);
+      expect(found.items.map((o) => o.items.length)).toEqual([1, 2, 1]);
+      expect(found.items[1]?.items.map((i) => i.sku.value)).toEqual(["CAL-001", "CAM-001"]);
+      expect(found.nextCursor).toBeNull();
+    });
+
+    it("por usuário e por status", async () => {
+      const mine = await repository.find({ userId: USER_ID }, FIRST_PAGE);
+      expect(mine.items.map((o) => o.id)).toEqual([ORDER_ID, OLD_ORDER_ID]);
+
+      const paid = await repository.find({ userId: USER_ID, status: OrderStatusEnum.Paid }, FIRST_PAGE);
+      expect(paid.items.map((o) => [o.id, o.paymentReference])).toEqual([[OLD_ORDER_ID, "pay-1"]]);
+    });
+
+    it("keyset decrescente por (placed_at, id), com os itens de cada pedido da página", async () => {
+      const first = await repository.find({}, { pageSize: 2 });
+      expect(first.items.map((o) => [o.id, o.items.length])).toEqual([
+        [OTHER_ORDER_ID, 1],
+        [ORDER_ID, 2],
+      ]);
+      expect(first.nextCursor).toEqual({ placedAt: PLACED_AT, id: ORDER_ID });
+
+      const after = first.nextCursor!;
+      const second = await repository.find({}, { after, pageSize: 2 });
+      expect(second.items.map((o) => [o.id, o.items.length])).toEqual([[OLD_ORDER_ID, 1]]);
+      expect(second.nextCursor).toBeNull();
+    });
+
+    it("pedidos no mesmo instante: o id desempata, sem repetir nem pular", async () => {
+      const twinId = "00000000-0000-4000-8000-000000000024"; // maior que ORDER_ID: vem antes (DESC)
+      await repository.create(
+        orderOf(twinId, USER_ID, PLACED_AT, "00000000-0000-4000-8000-000000000035"),
+      );
+
+      const first = await repository.find({ userId: USER_ID }, { pageSize: 1 });
+      const after = first.nextCursor!;
+      const rest = await repository.find({ userId: USER_ID }, { after, pageSize: 10 });
+
+      expect([...first.items, ...rest.items].map((o) => o.id)).toEqual([twinId, ORDER_ID, OLD_ORDER_ID]);
+    });
+
+    it("nenhum pedido bate → página vazia, sem buscar itens", async () => {
+      expect(await repository.find({ userId: MISSING_ID }, FIRST_PAGE)).toEqual({
+        items: [],
+        nextCursor: null,
+      });
     });
   });
 

@@ -19,22 +19,34 @@ const users = () =>
     ),
   ]);
 
+const ids = (page: { items: readonly { id: string }[] }) => page.items.map((u) => u.id);
+
 describe("LoadUsers", () => {
   const sut = new LoadUsers(users());
 
-  it("sem papel: só os CUSTOMER, ordenados por nome", async () => {
-    expect((await sut.execute()).map((u) => u.id)).toEqual(["joao", "maria"]);
+  it("sem parâmetros: só os CUSTOMER, ordenados por nome, sem próxima página", async () => {
+    const page = await sut.execute();
+
+    expect(ids(page)).toEqual(["joao", "maria"]);
+    expect(page.nextCursor).toBeNull();
   });
 
   it("role ADMIN: só os admins", async () => {
-    expect((await sut.execute({ role: UserRoleEnum.Admin })).map((u) => u.id)).toEqual([
-      "carlos",
-    ]);
+    expect(ids(await sut.execute({ role: UserRoleEnum.Admin }))).toEqual(["carlos"]);
   });
 
-  it("papel sem usuários devolve lista vazia", async () => {
+  it("segue o cursor (nome, id) até a última página", async () => {
+    const first = await sut.execute({ pageSize: 1 });
+    expect(ids(first)).toEqual(["joao"]);
+
+    const second = await sut.execute({ cursor: first.nextCursor!, pageSize: 1 });
+    expect(ids(second)).toEqual(["maria"]);
+    expect(second.nextCursor).toBeNull();
+  });
+
+  it("papel sem usuários devolve página vazia", async () => {
     const result = await new LoadUsers(new InMemoryUserRepository()).execute();
 
-    expect(result).toEqual([]);
+    expect(result).toEqual({ items: [], nextCursor: null });
   });
 });

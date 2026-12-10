@@ -131,3 +131,4 @@ Modelo: `repositories/order.repository.ts`.
 - `update` respeita a `version` (lock otimista) e falha se ela mudou.
 - Agregados com dados extras para gravar na mesma transação (ex.: `StockItem.pullMovements()`) são tratados dentro de `create`/`update`.
 - Buscas retornam a entidade montada com `restore`, ou `null` quando não existe.
+- Listagens que crescem sem limite (`find` de produtos, pedidos e usuários) são paginadas por cursor: recebem `CursorPageRequest<Chave>` (`after?`, `pageSize`) e devolvem `CursorPage<T, Chave>` (`items`, `nextCursor`), com a chave de ordenação declarada na porta (ex.: `ProductCursor`) e sempre terminando no `id`. Nos repositórios em memória, `paginateAfter(listaOrdenada, page, keyOf, compare)`.

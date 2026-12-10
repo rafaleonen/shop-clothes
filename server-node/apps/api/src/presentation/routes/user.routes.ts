@@ -2,6 +2,7 @@ import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import type { UserController } from "@/presentation/controllers/user.controller";
 import { requireAuth, type AuthenticateHook } from "@/presentation/plugins/authenticate";
+import { pageSchema } from "@/presentation/schemas/pagination.schemas";
 import {
   errorResponseSchema,
   validationErrorResponseSchema,
@@ -105,7 +106,7 @@ export const userRoutes: FastifyPluginAsyncZod<UserRoutesOptions> = async (
         summary: "Lista usuários de um papel (admin)",
         querystring: listUsersQuerySchema,
         response: {
-          200: z.array(userSchema),
+          200: pageSchema(userSchema),
           400: validationErrorResponseSchema,
           401: errorResponseSchema,
         },

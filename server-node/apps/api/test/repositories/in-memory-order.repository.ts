@@ -1,7 +1,17 @@
+import {
+  paginateAfter,
+  type CursorPage,
+  type CursorPageRequest,
+} from "@/core/pagination";
 import { left, right, type Either } from "@/core/either";
 import { Order } from "@/domain/entities/order.entity";
 import { OrderVersionConflictError } from "@/domain/errors/order.errors";
-import type { OrderRepository } from "@/domain/repositories/order.repository";
+import type {
+  OrderCursor,
+  OrderFilter,
+  OrderRepository,
+} from "@/domain/repositories/order.repository";
+import type { Rollbackable } from "@test/fakes/in-memory-unit-of-work";
 
 /**
  * OrderRepository em memória, com o mesmo comportamento do Drizzle:
@@ -9,10 +19,11 @@ import type { OrderRepository } from "@/domain/repositories/order.repository";
  *   alterar a entidade sem chamar update não muda o "banco";
  * - lock otimista: update só grava se a version gravada for `order.version`, e incrementa;
  *   senão → OrderVersionConflictError;
- * - update não altera userId, placedAt nem os itens.
+ * - update não altera userId, placedAt nem os itens;
+ * - `Rollbackable`: um rollback da InMemoryUnitOfWork desfaz o que foi gravado no `run`.
  */
-export class InMemoryOrderRepository implements OrderRepository {
-  private readonly rows = new Map<string, Order>();
+export class InMemoryOrderRepository implements OrderRepository, Rollbackable {
+  private rows = new Map<string, Order>();
 
   constructor(orders: Order[] = []) {
     for (const o of orders) this.rows.set(o.id, clone(o));
@@ -21,6 +32,29 @@ export class InMemoryOrderRepository implements OrderRepository {
   /** Cópias de tudo o que está gravado, para asserções. */
   get items(): Order[] {
     return [...this.rows.values()].map((o) => clone(o));
+  }
+
+  snapshot(): () => void {
+    const saved = new Map(this.rows);
+    return () => {
+      this.rows = saved;
+    };
+  }
+
+  find(
+    { userId, status }: OrderFilter,
+    page: CursorPageRequest<OrderCursor>,
+  ): Promise<CursorPage<Order, OrderCursor>> {
+    const keyOf = (o: Order): OrderCursor => ({ placedAt: o.placedAt, id: o.id });
+    // Decrescente nos dois campos, como `ORDER BY placed_at DESC, id DESC`.
+    const compare = (a: OrderCursor, b: OrderCursor) =>
+      b.placedAt.getTime() - a.placedAt.getTime() || b.id.localeCompare(a.id);
+    const matching = [...this.rows.values()]
+      .filter((o) => userId === undefined || o.userId === userId)
+      .filter((o) => status === undefined || o.status === status)
+      .sort((a, b) => compare(keyOf(a), keyOf(b)))
+      .map((o) => clone(o));
+    return Promise.resolve(paginateAfter(matching, page, keyOf, compare));
   }
 
   findById(id: string): Promise<Order | null> {

@@ -1,0 +1,67 @@
+import { z } from "zod";
+import { OrderStatusEnum } from "@/domain/enums/order.enums";
+import { cursorQuerySchema } from "./pagination.schemas";
+
+const nullableDate = z.iso.datetime().nullable();
+
+export const orderItemSchema = z.object({
+  id: z.uuid(),
+  productId: z.uuid(),
+  /** Snapshot do momento da compra: mudar o produto depois não altera o pedido. */
+  sku: z.string(),
+  productName: z.string(),
+  unitPriceCents: z.number().int(),
+  quantity: z.number().int(),
+  subtotalCents: z.number().int(),
+});
+
+export const orderSchema = z.object({
+  id: z.uuid(),
+  userId: z.uuid(),
+  status: z.enum(OrderStatusEnum),
+  items: z.array(orderItemSchema),
+  totalCents: z.number().int(),
+  cardLast4: z.string(),
+  paymentReference: z.string().nullable(),
+  refundReference: z.string().nullable(),
+  failureReason: z.string().nullable().describe("Motivo da falha de pagamento ou de entrega."),
+  placedAt: z.iso.datetime(),
+  paidAt: nullableDate,
+  failedAt: nullableDate.describe("Falha de pagamento."),
+  shippedAt: nullableDate,
+  deliveredAt: nullableDate,
+  deliveryFailedAt: nullableDate,
+  refundedAt: nullableDate,
+});
+
+export const orderIdParamsSchema = z.object({ id: z.uuid() });
+
+/** Chave da listagem de pedidos (`placed_at DESC, id DESC`). */
+const orderCursorSchema = z.object({
+  placedAt: z.iso.datetime().transform((iso) => new Date(iso)),
+  id: z.uuid(),
+});
+
+export const listMyOrdersQuerySchema = cursorQuerySchema(orderCursorSchema).extend({
+  status: z.enum(OrderStatusEnum).optional(),
+});
+
+export const listOrdersQuerySchema = listMyOrdersQuerySchema.extend({
+  userId: z.uuid().optional().describe("Só os pedidos deste cliente."),
+});
+
+/**
+ * O formato dos 4 dígitos é regra do VO `CardLast4` (422 com `field`), igual nas três stacks;
+ * aqui só a forma.
+ */
+export const placeOrderBodySchema = z.object({
+  cardLast4: z
+    .string()
+    .describe("Os 4 últimos dígitos do cartão. No simulador: 0001 aprova, 0002 recusa, 0003 instável, 0004 fora do ar."),
+});
+
+export type OrderResponse = z.infer<typeof orderSchema>;
+export type OrderIdParams = z.infer<typeof orderIdParamsSchema>;
+export type ListMyOrdersQuery = z.infer<typeof listMyOrdersQuerySchema>;
+export type ListOrdersQuery = z.infer<typeof listOrdersQuerySchema>;
+export type PlaceOrderBody = z.infer<typeof placeOrderBodySchema>;

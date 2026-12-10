@@ -1,8 +1,16 @@
+import {
+  paginateAfter,
+  type CursorPage,
+  type CursorPageRequest,
+} from "@/core/pagination";
 import { left, right, type Either } from "@/core/either";
 import { User } from "@/domain/entities/user.entity";
 import type { UserRole } from "@/domain/enums/user.enums";
 import { EmailAlreadyInUseError } from "@/domain/errors/user.errors";
-import type { UserRepository } from "@/domain/repositories/user.repository";
+import type {
+  UserCursor,
+  UserRepository,
+} from "@/domain/repositories/user.repository";
 import type { Email } from "@/domain/value-objects/email.vo";
 
 /**
@@ -24,13 +32,18 @@ export class InMemoryUserRepository implements UserRepository {
     return [...this.rows.values()].map((u) => clone(u));
   }
 
-  find(role: UserRole): Promise<User[]> {
-    return Promise.resolve(
-      [...this.rows.values()]
-        .filter((u) => u.role === role)
-        .sort((a, b) => a.name.value.localeCompare(b.name.value))
-        .map((row) => clone(row)),
-    );
+  find(
+    role: UserRole,
+    page: CursorPageRequest<UserCursor>,
+  ): Promise<CursorPage<User, UserCursor>> {
+    const keyOf = (u: User): UserCursor => ({ name: u.name.value, id: u.id });
+    const compare = (a: UserCursor, b: UserCursor) =>
+      a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+    const matching = [...this.rows.values()]
+      .filter((u) => u.role === role)
+      .sort((a, b) => compare(keyOf(a), keyOf(b)))
+      .map((row) => clone(row));
+    return Promise.resolve(paginateAfter(matching, page, keyOf, compare));
   }
 
   findById(id: string): Promise<User | null> {

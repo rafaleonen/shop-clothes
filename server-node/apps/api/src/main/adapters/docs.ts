@@ -11,6 +11,10 @@ export function registerDocs(app: App) {
       tags: [
         { name: "system", description: "Saúde do serviço" },
         { name: "categories", description: "Árvore de categorias do catálogo" },
+        { name: "products", description: "Catálogo de produtos" },
+        { name: "stock", description: "Saldo e ajustes de estoque (painel)" },
+        { name: "cart", description: "Carrinho do usuário logado" },
+        { name: "orders", description: "Checkout e acompanhamento de pedidos" },
         { name: "sessions", description: "Login, cadastro, refresh e logout" },
         { name: "users", description: "Perfil e consulta de usuários" },
       ],

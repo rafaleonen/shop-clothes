@@ -97,6 +97,15 @@ describe("Product", () => {
     });
   });
 
+  describe("rename", () => {
+    it("troca o nome e atualiza o updatedAt", () => {
+      const product = makeProduct();
+      product.rename(productName("Camiseta Premium"), LATER);
+      expect(product.name.value).toBe("Camiseta Premium");
+      expect(product.updatedAt).toEqual(LATER);
+    });
+  });
+
   it("nenhuma alteração mexe no createdAt", () => {
     const product = makeProduct();
     product.changePrice(money(5990), LATER);

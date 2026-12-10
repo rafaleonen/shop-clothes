@@ -1,0 +1,19 @@
+import type { Product } from "@/domain/entities/product.entity";
+import type { ProductResponse } from "@/presentation/schemas/product.schemas";
+
+/** Entidade → JSON da API. Dinheiro sai em centavos (`priceCents`): quem formata é o web. */
+export const ProductPresenter = {
+  toHttp(product: Product): ProductResponse {
+    return {
+      id: product.id,
+      categoryId: product.categoryId,
+      sku: product.sku.value,
+      name: product.name.value,
+      description: product.description,
+      priceCents: product.price.cents,
+      active: product.isActive,
+      createdAt: product.createdAt.toISOString(),
+      updatedAt: product.updatedAt.toISOString(),
+    };
+  },
+};

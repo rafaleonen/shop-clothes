@@ -27,8 +27,8 @@ const isRollbackable = (value: unknown): value is Rollbackable =>
  * UnitOfWork para testes de caso de uso: entrega os repositórios em memória e registra
  * quantas unidades terminaram em commit (right) ou rollback (left / exceção).
  *
- * Num rollback, **só desfaz as escritas dos fakes `Rollbackable`** (hoje: inbox e outbox, cujo
- * efeito num retry depende disso). Os demais não têm transação: para conferir que um caso de
+ * Num rollback, **só desfaz as escritas dos fakes `Rollbackable`** (hoje: inbox, outbox, pedidos e
+ * estoque, cujo efeito num retry depende disso). Os demais não têm transação: para conferir que um caso de
  * uso não deixa nada pela metade, verifique `rollbacks` e o resultado devolvido; o rollback de
  * verdade é coberto por DrizzleUnitOfWork (unit + integração).
  *
