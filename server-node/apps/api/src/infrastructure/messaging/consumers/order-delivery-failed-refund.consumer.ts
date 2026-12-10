@@ -8,7 +8,7 @@ import {
   rethrowGatewayError,
 } from "./order-transition-failure";
 
-/** Compensação da saga quando a entrega falha: estorna no payment e aplica REFUNDED. */
+/** Compensação da saga quando a entrega falha: pede o estorno ao payment (REFUNDED vem pelo webhook). */
 export const orderDeliveryFailedRefundQueue: QueueDefinition = {
   queue: "api.refund",
   bindings: [RoutingKeys.OrderDeliveryFailed],
@@ -22,7 +22,7 @@ const orderDeliveryFailedPayloadSchema = z.object({
 
 /**
  * Consumer do estorno. Destino da mensagem:
- * - estornado, duplicata ou já estornado → ack;
+ * - estorno pedido (o payment aceitou) ou já estornado → ack;
  * - payment fora do ar → retry (mesma idempotency key `refund:{orderId}`); esgotou → DLQ, para
  *   alguém reprocessar (o estorno é devido, não há desistência);
  * - payment recusou a requisição (4xx), payload inválido, pedido inexistente ou fora de

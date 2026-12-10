@@ -15,6 +15,8 @@ export interface Payment {
 export interface Refund {
   id: string;
   paymentId: string;
+  /** O pedido do pagamento estornado: o webhook leva sem a api precisar buscar pela referência. */
+  orderId: string;
   status: RefundStatus;
   amountCents: number;
   createdAt: string;

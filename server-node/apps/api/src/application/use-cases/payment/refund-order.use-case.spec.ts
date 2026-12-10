@@ -4,35 +4,18 @@ import { OrderStatusEnum } from "@/domain/enums/order.enums";
 import { InvalidOrderTransitionError, OrderNotFoundError } from "@/domain/errors/order.errors";
 import { makeOrder } from "@test/factories/make-order";
 import { FakePaymentGateway } from "@test/fakes/fake-payment-gateway";
-import { FixedClock } from "@test/fakes/fixed-clock";
-import { InMemoryUnitOfWork } from "@test/fakes/in-memory-unit-of-work";
-import { SpyLogger } from "@test/fakes/spy-logger";
 import { expectLeft, expectRight } from "@test/helpers/either";
-import { InMemoryInboxRepository } from "@test/repositories/in-memory-inbox.repository";
 import { InMemoryOrderRepository } from "@test/repositories/in-memory-order.repository";
-import { InMemoryOutboxRepository } from "@test/repositories/in-memory-outbox.repository";
-import { MarkOrderRefunded } from "../order/mark-order-refunded.use-case";
 import { RefundOrder } from "./refund-order.use-case";
 
-const NOW = new Date("2026-12-10T15:00:00Z");
-const PROCESSED_AT = new Date("2026-12-10T14:59:58Z");
 const input = { eventId: "event-1", consumer: "api.refund", orderId: "order-1" };
 
 describe("RefundOrder", () => {
   let orders: InMemoryOrderRepository;
-  let outbox: InMemoryOutboxRepository;
   let gateway: FakePaymentGateway;
 
   const run = (override: Partial<typeof input> = {}) =>
-    new RefundOrder(
-      orders,
-      gateway,
-      new MarkOrderRefunded({
-        unitOfWork: new InMemoryUnitOfWork({ orders, outbox, inbox: new InMemoryInboxRepository() }),
-        clock: new FixedClock(NOW),
-        logger: new SpyLogger(),
-      }),
-    ).execute({ ...input, ...override });
+    new RefundOrder(orders, gateway).execute({ ...input, ...override });
 
   const seed = (status: OrderStatusEnum, paymentReference: string | null = "pay-7") => {
     orders = new InMemoryOrderRepository([makeOrder({ status, paymentReference })]);
@@ -40,9 +23,7 @@ describe("RefundOrder", () => {
 
   beforeEach(() => {
     seed(OrderStatusEnum.DeliveryFailed);
-    outbox = new InMemoryOutboxRepository();
     gateway = new FakePaymentGateway();
-    gateway.onRefund = () => ({ reference: "refund-3", processedAt: PROCESSED_AT });
   });
 
   it("estorna o pagamento do pedido, pelo total, com a idempotency key do estorno", async () => {
@@ -55,15 +36,10 @@ describe("RefundOrder", () => {
     ]);
   });
 
-  it("DELIVERY_FAILED → REFUNDED com a referência e a data do estorno", async () => {
-    expect(expectRight(await run())).toBe("applied");
+  it("só pede: devolve requested e o pedido continua DELIVERY_FAILED (REFUNDED vem do webhook)", async () => {
+    expect(expectRight(await run())).toBe("requested");
 
-    expect(await orders.findById("order-1")).toMatchObject({
-      status: OrderStatusEnum.Refunded,
-      refundReference: "refund-3",
-      refundedAt: PROCESSED_AT,
-    });
-    expect(outbox.items).toMatchObject([{ type: "order.refunded" }]);
+    expect((await orders.findById("order-1"))?.status).toBe(OrderStatusEnum.DeliveryFailed);
   });
 
   it("já REFUNDED → already_applied, sem chamar o gateway", async () => {
@@ -88,14 +64,13 @@ describe("RefundOrder", () => {
     expect(gateway.refunds).toEqual([]);
   });
 
-  it("gateway indisponível: a exceção sobe (retry) e o pedido continua DELIVERY_FAILED", async () => {
+  it("gateway indisponível: a exceção sobe (retry)", async () => {
     gateway.onRefund = () => {
       throw new PaymentGatewayUnavailableError("timeout");
     };
 
     await expect(run()).rejects.toBeInstanceOf(PaymentGatewayUnavailableError);
     expect((await orders.findById("order-1"))?.status).toBe(OrderStatusEnum.DeliveryFailed);
-    expect(outbox.items).toEqual([]);
   });
 
   it("DELIVERY_FAILED sem referência de pagamento é bug: lança", async () => {

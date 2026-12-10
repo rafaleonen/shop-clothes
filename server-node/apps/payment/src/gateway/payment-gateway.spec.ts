@@ -143,7 +143,7 @@ describe("PaymentGateway.createRefund", () => {
     const result = gateway.createRefund("refund:1", { paymentId: "pay_1", amountCents: 14900 }, TRACEPARENT);
     if (result.kind !== "accepted") throw new Error(`esperava accepted, veio ${result.kind}`);
     const refund: Refund = result.resource;
-    expect(refund).toMatchObject({ id: "ref_1", paymentId: "pay_1", status: "PENDING" });
+    expect(refund).toMatchObject({ id: "ref_1", paymentId: "pay_1", orderId: ORDER_ID, status: "PENDING" });
     expect(refund.processedAt).toBeUndefined();
 
     clock.advance(PROCESSING_DELAY_MS);

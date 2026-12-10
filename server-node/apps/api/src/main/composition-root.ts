@@ -52,6 +52,7 @@ export async function createContainer(config: Config): Promise<Container> {
     tokens: new JoseTokenGenerator(config.JWT_SECRET, config.JWT_ISSUER),
     hasher: new Argon2Hasher(),
     clock,
+    logger,
     refreshTokenGenerator: new CryptoRefreshTokenGenerator(),
     refreshTokenTtlSeconds: config.REFRESH_TOKEN_TTL_SECONDS,
     secureCookies: config.NODE_ENV === "production",

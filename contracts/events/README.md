@@ -20,7 +20,7 @@ O payload de cada um é o `payload` do evento de domínio em `server-node/apps/a
 
 **Um dono por evento.** Os `order.*` só saem da api, pelo outbox, quando o agregado `Order` muda de status (cada transição gera o seu evento de domínio). Payment e delivery não publicam `order.*`:
 
-- o **payment** responde por HTTP; o worker da api chama, aplica `PAID` / `PAYMENT_FAILED` (ou `REFUNDED`, no estorno) e publica o `order.*` correspondente;
+- o **payment** responde por HTTP: o worker da api pede a cobrança (ou o estorno), e o resultado chega por webhook (`POST /webhooks/payments` da api), que aplica `PAID` / `PAYMENT_FAILED` (ou `REFUNDED`) e publica o `order.*` correspondente;
 - o **delivery** publica os próprios fatos no exchange `delivery`; o worker da api consome, aplica a transição e publica o `order.*`.
 
 Assim notifications, best-sellers e o SSE ouvem um fluxo só (`order.*`), sempre coerente com o que está gravado no banco, e o mesmo fato nunca sai duas vezes por dois serviços.
@@ -72,9 +72,9 @@ Declarar uma fila que já existe com outros argumentos falha (`PRECONDITION_FAIL
 | ------------------ | ------------ | ---- |
 | `api.best-sellers` | `order.paid` | api (ranking de mais vendidos no Redis) |
 | `api.stock-release` | `order.payment_failed` | api (compensação da saga: libera o estoque reservado) |
-| `api.payment` | `order.created` | api (chama `POST /payments` e aplica `PAID` / `PAYMENT_FAILED`) |
+| `api.payment` | `order.created` | api (chama `POST /payments`; `PAID` / `PAYMENT_FAILED` chegam pelo webhook) |
 | `api.delivery-status` | `delivery.shipped`, `delivery.delivered`, `delivery.failed` (exchange `delivery`) | api (aplica `SHIPPED` / `DELIVERED` / `DELIVERY_FAILED`) |
-| `api.refund` | `order.delivery_failed` | api (chama `POST /refunds` e aplica `REFUNDED`) |
+| `api.refund` | `order.delivery_failed` | api (chama `POST /refunds`; `REFUNDED` chega pelo webhook) |
 | `delivery.schedule` | `order.paid` | delivery (publica `delivery.shipped` e agenda a entrega numa `delivery.wait.{N}s`) |
 | `delivery.deliver` | — (recebe o que expira nas `delivery.wait.{N}s`, pela exchange padrão) | delivery (publica `delivery.delivered`) |
 
@@ -82,7 +82,7 @@ Declarar uma fila que já existe com outros argumentos falha (`PRECONDITION_FAIL
 
 A fila `api.delivery-status` se liga à exchange `delivery`; o retry e a DLQ continuam por `orders.dlx`.
 
-**Hora do fato.** A api grava na transição a data do fato, não a do consumo: `shippedAt` / `deliveredAt` / `failedAt` do payload do delivery e o `processedAt` da resposta do payment (contrato HTTP em `contracts/payment.openapi.yaml`). As três stacks fazem igual.
+**Hora do fato.** A api grava na transição a data do fato, não a do consumo: `shippedAt` / `deliveredAt` / `failedAt` do payload do delivery e o `processedAt` do gateway, no `occurredAt` do webhook do payment (contrato em `contracts/payment.openapi.yaml`). As três stacks fazem igual.
 
 ## Processamento
 

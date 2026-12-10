@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Payment (simulador de gateway)
-  version: 2.0.0
+  version: 2.1.0
   description: |
     Contrato do serviço `payment`, igual nas três stacks. Quem chama é só o worker da api:
     `POST /payments` ao consumir `order.created` e `POST /refunds` ao consumir
@@ -14,8 +14,7 @@ info:
     `refund.succeeded`. `GET /payments/{id}` e `GET /refunds/{id}` devolvem o estado atual
     (reconciliação, se um webhook se perder).
 
-    > Mudança da v1 (resposta 201 síncrona com o resultado): o worker da api ainda espera a v1.
-    > Enquanto a rota de webhook da api não existir, o fluxo de pedido não avança com este serviço.
+    Na api, o webhook chega em `POST /webhooks/payments` (contrato em `contracts/openapi.yaml`).
 
     **Idempotência.** Toda requisição leva `Idempotency-Key`. Repetir a mesma chave com o mesmo
     corpo responde 202 com o **estado atual** do recurso (pode já estar processado) e
@@ -295,13 +294,17 @@ components:
           description: Valor estornado; o simulador só aceita o valor total (outro valor → 400).
     Refund:
       type: object
-      required: [id, paymentId, status, amountCents, createdAt]
+      required: [id, paymentId, orderId, status, amountCents, createdAt]
       properties:
         id:
           type: string
           description: Referência do estorno (vira `orders.refund_reference`).
         paymentId:
           type: string
+        orderId:
+          type: string
+          format: uuid
+          description: O pedido do pagamento estornado (o mesmo `orderId` do `Payment`).
         status:
           type: string
           enum: [PENDING, SUCCEEDED]

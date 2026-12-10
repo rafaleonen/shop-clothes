@@ -23,6 +23,7 @@ import { DrizzleStockMovementReader } from "@/infrastructure/persistence/reposit
 import { createRedisClient } from "@/infrastructure/redis/redis-client";
 import { RedisCartRepository } from "@/infrastructure/redis/repositories/redis-cart.repository";
 import { buildApp } from "./app";
+import { PinoLogger } from "@/infrastructure/logging/pino-logger";
 import { createHttpDependencies } from "./http-dependencies";
 
 /** contracts/openapi.yaml, a partir de server-node/apps/api/src/main. */
@@ -34,9 +35,10 @@ async function main() {
   const database = createDatabase({ url: config.POSTGRES_URL });
   const redis = createRedisClient({ url: config.REDIS_URL });
 
+  const silent = pino({ level: "silent" });
   const app = await buildApp({
     config,
-    pino: pino({ level: "silent" }),
+    pino: silent,
     http: createHttpDependencies({
       repositories: createRepositories(database.db),
       carts: new RedisCartRepository(redis, config.CART_TTL_SECONDS),
@@ -47,6 +49,7 @@ async function main() {
       tokens: new JoseTokenGenerator(config.JWT_SECRET, config.JWT_ISSUER),
       hasher: new Argon2Hasher(),
       clock: new SystemClock(),
+      logger: new PinoLogger(silent),
       refreshTokenGenerator: new CryptoRefreshTokenGenerator(),
       refreshTokenTtlSeconds: config.REFRESH_TOKEN_TTL_SECONDS,
       secureCookies: false,

@@ -5,10 +5,9 @@ import {
 } from "@/application/errors/payment-gateway.errors";
 import type {
   ChargeRequest,
-  ChargeResult,
+  PaymentAccepted,
   PaymentGateway,
   RefundRequest,
-  RefundResult,
 } from "@/application/ports/payment-gateway";
 import { currentTraceHeaders } from "../telemetry/trace-context";
 
@@ -21,20 +20,14 @@ export interface HttpPaymentGatewayOptions {
   fetch?: typeof fetch;
 }
 
-// Respostas 201, conforme contracts/payment.openapi.yaml.
-const paymentSchema = z.discriminatedUnion("status", [
-  z.object({ status: z.literal("APPROVED"), id: z.string().min(1), processedAt: z.iso.datetime() }),
-  z.object({
-    status: z.literal("DECLINED"),
-    id: z.string().min(1),
-    reason: z.string().min(1),
-    processedAt: z.iso.datetime(),
-  }),
-]);
-const refundSchema = z.object({ id: z.string().min(1), processedAt: z.iso.datetime() });
+// Respostas 202 (contracts/payment.openapi.yaml v2): o recurso aceito. Num replay da mesma
+// idempotency key pode vir já processado (APPROVED, DECLINED, SUCCEEDED): o resultado é do
+// webhook, aqui só interessa a referência.
+const acceptedSchema = z.object({ id: z.string().min(1) });
 
 /**
- * Adaptador HTTP do PaymentGateway (fetch nativo).
+ * Adaptador HTTP do PaymentGateway (fetch nativo). Só pede: o payment responde 202 e o
+ * resultado chega pelo webhook.
  *
  * - `Idempotency-Key` em toda chamada; `traceparent` do span ativo, para o trace continuar no
  *   payment (o fetch não é auto-instrumentado: os headers vão à mão).
@@ -49,26 +42,21 @@ export class HttpPaymentGateway implements PaymentGateway {
     this.fetch = options.fetch ?? globalThis.fetch;
   }
 
-  async charge(request: ChargeRequest): Promise<ChargeResult> {
+  async charge(request: ChargeRequest): Promise<PaymentAccepted> {
     const body = await this.post("/payments", request.idempotencyKey, {
       orderId: request.orderId,
       amountCents: request.amountCents,
       cardLast4: request.cardLast4,
     });
-    const payment = parse(paymentSchema, body, "POST /payments");
-    const processedAt = new Date(payment.processedAt);
-    return payment.status === "APPROVED"
-      ? { status: "approved", reference: payment.id, processedAt }
-      : { status: "declined", reference: payment.id, reason: payment.reason, processedAt };
+    return { reference: parse(acceptedSchema, body, "POST /payments").id };
   }
 
-  async refund(request: RefundRequest): Promise<RefundResult> {
+  async refund(request: RefundRequest): Promise<PaymentAccepted> {
     const body = await this.post("/refunds", request.idempotencyKey, {
       paymentId: request.paymentReference,
       amountCents: request.amountCents,
     });
-    const refund = parse(refundSchema, body, "POST /refunds");
-    return { reference: refund.id, processedAt: new Date(refund.processedAt) };
+    return { reference: parse(acceptedSchema, body, "POST /refunds").id };
   }
 
   private async post(path: string, idempotencyKey: string, payload: object): Promise<unknown> {

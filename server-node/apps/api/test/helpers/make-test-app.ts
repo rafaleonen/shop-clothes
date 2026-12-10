@@ -10,6 +10,7 @@ import { FakeRefreshTokenGenerator } from "@test/fakes/fake-refresh-token-genera
 import { FakeTokenGenerator } from "@test/fakes/fake-token-generator";
 import { FixedClock } from "@test/fakes/fixed-clock";
 import { InMemoryUnitOfWork } from "@test/fakes/in-memory-unit-of-work";
+import { SpyLogger } from "@test/fakes/spy-logger";
 import { InMemoryCartRepository } from "@test/repositories/in-memory-cart.repository";
 import { InMemoryOrderRepository } from "@test/repositories/in-memory-order.repository";
 import { InMemoryOrderStatusHistoryReader } from "@test/repositories/in-memory-order-status-history.reader";
@@ -63,6 +64,7 @@ export function makeTestApp({
     tokens: new FakeTokenGenerator(),
     hasher: new FakeHasher(),
     clock,
+    logger: new SpyLogger(),
     refreshTokenGenerator: new FakeRefreshTokenGenerator(),
     refreshTokenTtlSeconds: config.REFRESH_TOKEN_TTL_SECONDS,
     secureCookies: false,

@@ -12,7 +12,7 @@ import {
   rethrowGatewayError,
 } from "./order-transition-failure";
 
-/** Cobra o pedido criado: chama o payment e aplica PAID / PAYMENT_FAILED. */
+/** Cobra o pedido criado: pede a cobrança ao payment (PAID / PAYMENT_FAILED vêm pelo webhook). */
 export const orderCreatedPaymentQueue: QueueDefinition = {
   queue: "api.payment",
   bindings: [RoutingKeys.OrderCreated],
@@ -28,7 +28,7 @@ const orderCreatedPayloadSchema = z.object({
 
 /**
  * Consumer do pagamento. Destino da mensagem:
- * - aplicado, duplicata ou já aplicado → ack;
+ * - cobrança pedida (o payment aceitou), ou desistência aplicada → ack;
  * - payment fora do ar (PaymentGatewayUnavailableError) → retry com atraso, chamando de novo
  *   com a mesma idempotency key; na última tentativa (`x-retry-count` = `maxRetries`) o caso
  *   de uso desiste e marca PAYMENT_FAILED, em vez de a mensagem ir para a DLQ;

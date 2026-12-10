@@ -4506,6 +4506,282 @@ paths:
                   - message
                 additionalProperties: false
                 description: "Sem sessão, expirada ou reusada: faça login"
+  /webhooks/payments:
+    post:
+      summary: Resultado de pagamento ou estorno, avisado pelo gateway (payment)
+      tags:
+        - webhooks
+      description: "`payment.approved` → PAID, `payment.declined` → PAYMENT_FAILED,
+        `refund.succeeded` → REFUNDED, com a data do gateway. Reenvios com o
+        mesmo `Webhook-Id` são ignorados. Só 2xx confirma a entrega."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  properties:
+                    id:
+                      type: string
+                      minLength: 1
+                    type:
+                      type: string
+                      enum:
+                        - payment.approved
+                    occurredAt:
+                      type: string
+                      format: date-time
+                      pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+                    data:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          minLength: 1
+                          description: Referência do pagamento no gateway
+                        orderId:
+                          type: string
+                          format: uuid
+                          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+                        processedAt:
+                          type: string
+                          format: date-time
+                          pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+                        status:
+                          type: string
+                          enum:
+                            - APPROVED
+                      required:
+                        - id
+                        - orderId
+                        - processedAt
+                        - status
+                      additionalProperties: {}
+                  required:
+                    - id
+                    - type
+                    - occurredAt
+                    - data
+                  additionalProperties: {}
+                - type: object
+                  properties:
+                    id:
+                      type: string
+                      minLength: 1
+                    type:
+                      type: string
+                      enum:
+                        - payment.declined
+                    occurredAt:
+                      type: string
+                      format: date-time
+                      pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+                    data:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          minLength: 1
+                          description: Referência do pagamento no gateway
+                        orderId:
+                          type: string
+                          format: uuid
+                          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+                        processedAt:
+                          type: string
+                          format: date-time
+                          pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+                        status:
+                          type: string
+                          enum:
+                            - DECLINED
+                        reason:
+                          type: string
+                          minLength: 1
+                      required:
+                        - id
+                        - orderId
+                        - processedAt
+                        - status
+                        - reason
+                      additionalProperties: {}
+                  required:
+                    - id
+                    - type
+                    - occurredAt
+                    - data
+                  additionalProperties: {}
+                - type: object
+                  properties:
+                    id:
+                      type: string
+                      minLength: 1
+                    type:
+                      type: string
+                      enum:
+                        - refund.succeeded
+                    occurredAt:
+                      type: string
+                      format: date-time
+                      pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+                    data:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          minLength: 1
+                          description: Referência do estorno no gateway
+                        paymentId:
+                          type: string
+                          minLength: 1
+                        orderId:
+                          type: string
+                          format: uuid
+                          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+                        processedAt:
+                          type: string
+                          format: date-time
+                          pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+                        status:
+                          type: string
+                          enum:
+                            - SUCCEEDED
+                      required:
+                        - id
+                        - paymentId
+                        - orderId
+                        - processedAt
+                        - status
+                      additionalProperties: {}
+                  required:
+                    - id
+                    - type
+                    - occurredAt
+                    - data
+                  additionalProperties: {}
+      parameters:
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 255
+          in: header
+          name: webhook-id
+          required: true
+          description: "Id da notificação (igual ao `id` do corpo). Reenvios trazem o
+            mesmo: chave de deduplicação."
+      responses:
+        "204":
+          description: Aplicado (ou já aplicado antes)
+        "400":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - VALIDATION_ERROR
+                  message:
+                    type: string
+                  location:
+                    type: string
+                  issues:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field:
+                          type: string
+                        message:
+                          type: string
+                      required:
+                        - field
+                        - message
+                      additionalProperties: false
+                required:
+                  - code
+                  - message
+                  - issues
+                additionalProperties: false
+        "404":
+          description: Pedido inexistente
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  field:
+                    type: string
+                required:
+                  - code
+                  - message
+                additionalProperties: false
+                description: Pedido inexistente
+        "409":
+          description: Transição inválida para o status atual do pedido, ou conflito de
+            version (o reenvio resolve)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  field:
+                    type: string
+                required:
+                  - code
+                  - message
+                additionalProperties: false
+                description: Transição inválida para o status atual do pedido, ou conflito de
+                  version (o reenvio resolve)
+        "422":
+          description: Dado da notificação rejeitado pelo domínio
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  field:
+                    type: string
+                required:
+                  - code
+                  - message
+                additionalProperties: false
+                description: Dado da notificação rejeitado pelo domínio
+        "503":
+          description: Recurso ocupado (lock_timeout); nada foi gravado. Repita depois do
+            `Retry-After`.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  field:
+                    type: string
+                required:
+                  - code
+                  - message
+                additionalProperties: false
+                description: Recurso ocupado (lock_timeout); nada foi gravado. Repita depois do
+                  `Retry-After`.
   /users/me:
     get:
       summary: Perfil do usuário logado

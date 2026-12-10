@@ -113,6 +113,7 @@ export class PaymentGateway {
     const refund: Refund = {
       id: this.deps.ids("ref"),
       paymentId: payment.id,
+      orderId: payment.orderId,
       status: "PENDING",
       amountCents: input.amountCents,
       createdAt: this.deps.clock.now().toISOString(),

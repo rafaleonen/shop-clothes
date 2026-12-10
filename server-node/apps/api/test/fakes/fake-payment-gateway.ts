@@ -1,41 +1,31 @@
 import type {
   ChargeRequest,
-  ChargeResult,
+  PaymentAccepted,
   PaymentGateway,
   RefundRequest,
-  RefundResult,
 } from "@/application/ports/payment-gateway";
 
 type Respond<Req, Res> = (request: Req) => Res | Promise<Res>;
 
 /**
- * Gateway em memória. Responde com o que o teste configurar (padrão: aprova / estorna com
- * `processedAt` fixo) e registra as chamadas. Para simular indisponibilidade, configure uma
+ * Gateway em memória. Responde com o que o teste configurar (padrão: aceita, com as referências
+ * `pay-1` / `refund-1`) e registra as chamadas. Para simular indisponibilidade, configure uma
  * resposta que lança (`throw new PaymentGatewayUnavailableError(...)`).
  */
 export class FakePaymentGateway implements PaymentGateway {
-  static readonly PROCESSED_AT = new Date("2026-01-01T09:59:30Z");
-
   readonly charges: ChargeRequest[] = [];
   readonly refunds: RefundRequest[] = [];
 
-  onCharge: Respond<ChargeRequest, ChargeResult> = () => ({
-    status: "approved",
-    reference: "pay-1",
-    processedAt: FakePaymentGateway.PROCESSED_AT,
-  });
+  onCharge: Respond<ChargeRequest, PaymentAccepted> = () => ({ reference: "pay-1" });
 
-  onRefund: Respond<RefundRequest, RefundResult> = () => ({
-    reference: "refund-1",
-    processedAt: FakePaymentGateway.PROCESSED_AT,
-  });
+  onRefund: Respond<RefundRequest, PaymentAccepted> = () => ({ reference: "refund-1" });
 
-  async charge(request: ChargeRequest): Promise<ChargeResult> {
+  async charge(request: ChargeRequest): Promise<PaymentAccepted> {
     this.charges.push(request);
     return this.onCharge(request);
   }
 
-  async refund(request: RefundRequest): Promise<RefundResult> {
+  async refund(request: RefundRequest): Promise<PaymentAccepted> {
     this.refunds.push(request);
     return this.onRefund(request);
   }

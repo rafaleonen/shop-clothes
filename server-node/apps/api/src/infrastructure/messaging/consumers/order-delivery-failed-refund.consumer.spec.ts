@@ -3,14 +3,10 @@ import {
   PaymentGatewayUnavailableError,
   PaymentRequestRejectedError,
 } from "@/application/errors/payment-gateway.errors";
-import { MarkOrderRefunded } from "@/application/use-cases/order/mark-order-refunded.use-case";
 import { RefundOrder } from "@/application/use-cases/payment/refund-order.use-case";
 import { OrderStatusEnum } from "@/domain/enums/order.enums";
 import { makeOrder } from "@test/factories/make-order";
 import { FakePaymentGateway } from "@test/fakes/fake-payment-gateway";
-import { FixedClock } from "@test/fakes/fixed-clock";
-import { InMemoryUnitOfWork } from "@test/fakes/in-memory-unit-of-work";
-import { SpyLogger } from "@test/fakes/spy-logger";
 import { InMemoryOrderRepository } from "@test/repositories/in-memory-order.repository";
 import { InvalidMessageError, type IncomingMessage } from "../incoming-message";
 import { OrderDeliveryFailedRefundConsumer } from "./order-delivery-failed-refund.consumer";
@@ -33,35 +29,25 @@ describe("OrderDeliveryFailedRefundConsumer", () => {
   const seed = (status: OrderStatusEnum) => {
     orders = new InMemoryOrderRepository([makeOrder({ status, paymentReference: "pay-1" })]);
     gateway = new FakePaymentGateway();
-    sut = new OrderDeliveryFailedRefundConsumer(
-      new RefundOrder(
-        orders,
-        gateway,
-        new MarkOrderRefunded({
-          unitOfWork: new InMemoryUnitOfWork({ orders }),
-          clock: new FixedClock(),
-          logger: new SpyLogger(),
-        }),
-      ),
-    );
+    sut = new OrderDeliveryFailedRefundConsumer(new RefundOrder(orders, gateway));
   };
 
   beforeEach(() => seed(OrderStatusEnum.DeliveryFailed));
 
   const status = async () => (await orders.findById("order-1"))?.status;
 
-  it("estorna e marca o pedido do aggregate-id como REFUNDED", async () => {
-    await sut.handle(message(validBody));
+  it("pede o estorno do pedido do aggregate-id e dá ack; REFUNDED vem pelo webhook", async () => {
+    await expect(sut.handle(message(validBody))).resolves.toBeUndefined();
 
-    expect(gateway.refunds).toMatchObject([{ paymentReference: "pay-1" }]);
-    expect(await status()).toBe(OrderStatusEnum.Refunded);
+    expect(gateway.refunds).toMatchObject([{ idempotencyKey: "refund:order-1", paymentReference: "pay-1" }]);
+    expect(await status()).toBe(OrderStatusEnum.DeliveryFailed);
   });
 
-  it("mensagem repetida termina sem erro (ack), sem estornar de novo", async () => {
-    await sut.handle(message(validBody));
+  it("pedido já REFUNDED: ack sem pedir de novo", async () => {
+    seed(OrderStatusEnum.Refunded);
 
     await expect(sut.handle(message(validBody))).resolves.toBeUndefined();
-    expect(gateway.refunds).toHaveLength(1);
+    expect(gateway.refunds).toEqual([]);
   });
 
   it("payment fora do ar: lança o erro transitório (retry)", async () => {

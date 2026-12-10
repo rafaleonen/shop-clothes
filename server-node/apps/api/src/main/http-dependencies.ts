@@ -3,6 +3,7 @@ import type { StockMovementReader } from "@/application/ports/stock-movement-rea
 import type { Clock } from "@/application/ports/clock";
 import type { Hasher } from "@/application/ports/hasher";
 import type { IdGenerator } from "@/application/ports/id-generator";
+import type { Logger } from "@/application/ports/logger";
 import type { RefreshTokenGenerator } from "@/application/ports/refresh-token-generator";
 import type { TokenGenerator } from "@/application/ports/token-generator";
 import type { Repositories, UnitOfWork } from "@/application/ports/unit-of-work";
@@ -18,9 +19,13 @@ import { LoadCategoryById } from "@/application/use-cases/category/load-category
 import { LoadCategoryBySlug } from "@/application/use-cases/category/load-category-by-slug.use-case";
 import { UpdateCategory } from "@/application/use-cases/category/update-category.use-case";
 import { LoadOrderById } from "@/application/use-cases/order/load-order-by-id.use-case";
+import { MarkOrderPaid } from "@/application/use-cases/order/mark-order-paid.use-case";
+import { MarkOrderPaymentFailed } from "@/application/use-cases/order/mark-order-payment-failed.use-case";
+import { MarkOrderRefunded } from "@/application/use-cases/order/mark-order-refunded.use-case";
 import { LoadOrderStatusHistory } from "@/application/use-cases/order/load-order-status-history.use-case";
 import { LoadOrders } from "@/application/use-cases/order/load-orders.use-case";
 import { PlaceOrder } from "@/application/use-cases/order/place-order.use-case";
+import { ApplyPaymentWebhook } from "@/application/use-cases/payment/apply-payment-webhook.use-case";
 import { CreateProduct } from "@/application/use-cases/product/create-product.use-case";
 import { LoadProductById } from "@/application/use-cases/product/load-product-by-id.use-case";
 import { LoadProductBySku } from "@/application/use-cases/product/load-product-by-sku.use-case";
@@ -49,6 +54,7 @@ import { StockAllocationService } from "@/domain/services/stock-allocation.servi
 import { CartController } from "@/presentation/controllers/cart.controller";
 import { CategoryController } from "@/presentation/controllers/category.controller";
 import { OrderController } from "@/presentation/controllers/order.controller";
+import { PaymentWebhookController } from "@/presentation/controllers/payment-webhook.controller";
 import { ProductController } from "@/presentation/controllers/product.controller";
 import { SessionController } from "@/presentation/controllers/session.controller";
 import { StockController } from "@/presentation/controllers/stock.controller";
@@ -70,6 +76,8 @@ export interface HttpDependencies {
     carts: CartController;
     users: UserController;
     sessions: SessionController;
+    /** Notificações do gateway de pagamento (`POST /webhooks/payments`). */
+    paymentWebhooks: PaymentWebhookController;
   };
 }
 
@@ -87,6 +95,8 @@ export interface HttpDependenciesInput {
   tokens: TokenGenerator;
   hasher: Hasher;
   clock: Clock;
+  /** Para as transições do pedido aplicadas pelo webhook de pagamento. */
+  logger: Logger;
   refreshTokenGenerator: RefreshTokenGenerator;
   /** Vida do refresh token: no banco e no `maxAge` do cookie. */
   refreshTokenTtlSeconds: number;
@@ -108,6 +118,7 @@ export function createHttpDependencies({
   tokens,
   hasher,
   clock,
+  logger,
   refreshTokenGenerator,
   refreshTokenTtlSeconds,
   secureCookies,
@@ -116,6 +127,9 @@ export function createHttpDependencies({
   const refreshTokenTtlMs = refreshTokenTtlSeconds * 1000;
 
   const createUser = new CreateUser(users, idGenerator, hasher, clock);
+  // Transições do pedido pelo webhook de pagamento: mesmos casos de uso dos consumers do worker.
+  const transitions = { unitOfWork, clock, logger };
+  const allocation = new StockAllocationService();
   const sessionIssuer = new SessionIssuer(
     refreshTokens,
     refreshTokenGenerator,
@@ -162,7 +176,7 @@ export function createHttpDependencies({
           idempotencyKeys: repositories.idempotencyKeys,
           unitOfWork,
           pricing: new OrderPricingService(),
-          allocation: new StockAllocationService(),
+          allocation,
           idGenerator,
           clock,
         }),
@@ -207,6 +221,13 @@ export function createHttpDependencies({
           logout: new Logout(refreshTokens, refreshTokenGenerator, clock),
         },
         { store: refreshCookie("store"), admin: refreshCookie("admin") },
+      ),
+      paymentWebhooks: new PaymentWebhookController(
+        new ApplyPaymentWebhook(
+          new MarkOrderPaid(transitions, allocation),
+          new MarkOrderPaymentFailed(transitions),
+          new MarkOrderRefunded(transitions),
+        ),
       ),
     },
   };

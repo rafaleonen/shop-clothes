@@ -4,26 +4,19 @@ import {
   PaymentRequestRejectedError,
 } from "@/application/errors/payment-gateway.errors";
 import { OrderStatusEnum } from "@/domain/enums/order.enums";
-import { OrderNotFoundError } from "@/domain/errors/order.errors";
-import { StockAllocationService } from "@/domain/services/stock-allocation.service";
 import { makeOrder } from "@test/factories/make-order";
-import { makeStockItem } from "@test/factories/make-stock-item";
 import { FakePaymentGateway } from "@test/fakes/fake-payment-gateway";
 import { FixedClock } from "@test/fakes/fixed-clock";
 import { InMemoryUnitOfWork } from "@test/fakes/in-memory-unit-of-work";
 import { SpyLogger } from "@test/fakes/spy-logger";
-import { expectLeft, expectRight } from "@test/helpers/either";
-import { stockLevel } from "@test/helpers/value-objects";
+import { expectRight } from "@test/helpers/either";
 import { InMemoryInboxRepository } from "@test/repositories/in-memory-inbox.repository";
 import { InMemoryOrderRepository } from "@test/repositories/in-memory-order.repository";
 import { InMemoryOutboxRepository } from "@test/repositories/in-memory-outbox.repository";
-import { InMemoryStockRepository } from "@test/repositories/in-memory-stock.repository";
-import { MarkOrderPaid } from "../order/mark-order-paid.use-case";
 import { MarkOrderPaymentFailed } from "../order/mark-order-payment-failed.use-case";
 import { GATEWAY_UNAVAILABLE_REASON, ProcessOrderPayment } from "./process-order-payment.use-case";
 
 const NOW = new Date("2026-12-10T15:00:00Z"); // relógio da api
-const PROCESSED_AT = new Date("2026-12-10T14:59:58Z"); // hora em que o gateway processou
 
 const input = {
   eventId: "event-1",
@@ -36,20 +29,18 @@ const input = {
 
 describe("ProcessOrderPayment", () => {
   let orders: InMemoryOrderRepository;
-  let stock: InMemoryStockRepository;
   let outbox: InMemoryOutboxRepository;
   let inbox: InMemoryInboxRepository;
   let gateway: FakePaymentGateway;
 
   const run = (override: Partial<typeof input> = {}) => {
     const deps = {
-      unitOfWork: new InMemoryUnitOfWork({ orders, stock, outbox, inbox }),
+      unitOfWork: new InMemoryUnitOfWork({ orders, outbox, inbox }),
       clock: new FixedClock(NOW),
       logger: new SpyLogger(),
     };
     return new ProcessOrderPayment(
       gateway,
-      new MarkOrderPaid(deps, new StockAllocationService()),
       new MarkOrderPaymentFailed(deps),
       deps.clock,
       deps.logger,
@@ -58,13 +49,10 @@ describe("ProcessOrderPayment", () => {
 
   beforeEach(() => {
     orders = new InMemoryOrderRepository([makeOrder()]);
-    stock = new InMemoryStockRepository([
-      makeStockItem({ onHand: stockLevel(10), reserved: stockLevel(2) }, "product-1"),
-    ]);
     outbox = new InMemoryOutboxRepository();
     inbox = new InMemoryInboxRepository();
     gateway = new FakePaymentGateway();
-    gateway.onCharge = () => ({ status: "approved", reference: "pay-7", processedAt: PROCESSED_AT });
+    gateway.onCharge = () => ({ reference: "pay-7" });
   });
 
   it("cobra com a idempotency key do pedido, o valor e o cartão do evento", async () => {
@@ -75,43 +63,19 @@ describe("ProcessOrderPayment", () => {
     ]);
   });
 
-  it("aprovado → PAID com a referência e a data do gateway (não o relógio da api)", async () => {
-    expect(expectRight(await run())).toBe("applied");
+  it("aceito → requested, sem transição, sem inbox e sem outbox (o resultado vem pelo webhook)", async () => {
+    expect(expectRight(await run())).toBe("requested");
 
-    expect(await orders.findById("order-1")).toMatchObject({
-      status: OrderStatusEnum.Paid,
-      paymentReference: "pay-7",
-      paidAt: PROCESSED_AT,
-    });
-    expect(outbox.items).toMatchObject([{ type: "order.paid", createdAt: PROCESSED_AT }]);
-    expect(inbox.items).toMatchObject([{ messageId: "event-1", consumer: "api.payment", processedAt: NOW }]);
+    expect((await orders.findById("order-1"))?.status).toBe(OrderStatusEnum.Pending);
+    expect(outbox.items).toEqual([]);
+    expect(inbox.items).toEqual([]);
   });
 
-  it("recusado → PAYMENT_FAILED com o motivo e a data do gateway", async () => {
-    gateway.onCharge = () => ({
-      status: "declined",
-      reference: "pay-8",
-      reason: "Recusado: sem saldo",
-      processedAt: PROCESSED_AT,
-    });
-
-    expect(expectRight(await run())).toBe("applied");
-
-    expect(await orders.findById("order-1")).toMatchObject({
-      status: OrderStatusEnum.PaymentFailed,
-      failureReason: "Recusado: sem saldo",
-      failedAt: PROCESSED_AT,
-    });
-    expect(outbox.items).toMatchObject([{ type: "order.payment_failed" }]);
-    expect(stock.movements).toEqual([]); // a liberação é outro consumer
-  });
-
-  it("mensagem repetida: o gateway devolve o mesmo resultado e a inbox descarta", async () => {
+  it("mensagem repetida: pede de novo com a mesma chave (o gateway não cobra duas vezes)", async () => {
+    await run();
     await run();
 
-    expect(expectRight(await run())).toBe("duplicate");
-    expect(gateway.charges).toHaveLength(2);
-    expect(outbox.items).toHaveLength(1);
+    expect(gateway.charges.map((c) => c.idempotencyKey)).toEqual(["payment:order-1", "payment:order-1"]);
   });
 
   it("gateway indisponível antes da última tentativa: a exceção sobe (retry) e nada muda", async () => {
@@ -146,9 +110,5 @@ describe("ProcessOrderPayment", () => {
 
     await expect(run({ finalAttempt: true })).rejects.toBeInstanceOf(PaymentRequestRejectedError);
     expect((await orders.findById("order-1"))?.status).toBe(OrderStatusEnum.Pending);
-  });
-
-  it("pedido inexistente → OrderNotFoundError", async () => {
-    expect(expectLeft(await run({ orderId: "missing" }))).toBeInstanceOf(OrderNotFoundError);
   });
 });

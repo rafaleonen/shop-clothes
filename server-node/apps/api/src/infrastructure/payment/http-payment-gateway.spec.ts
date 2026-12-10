@@ -29,7 +29,8 @@ const charge = {
   amountCents: 9980,
   cardLast4: "0002",
 };
-const PROCESSED_AT = "2026-12-10T14:59:58.000Z";
+const CREATED_AT = "2026-12-10T14:59:58.000Z";
+const pending = (id: string) => ({ id, orderId: "order-1", status: "PENDING", amountCents: 9980, createdAt: CREATED_AT });
 
 const gatewayWith = (respond: () => Response | Promise<Response>) => {
   const fake = fakeFetch(respond);
@@ -41,9 +42,7 @@ const gatewayWith = (respond: () => Response | Promise<Response>) => {
 
 describe("HttpPaymentGateway", () => {
   it("POST /payments com Idempotency-Key e o corpo do contrato", async () => {
-    const { gateway, calls } = gatewayWith(() =>
-      json(201, { id: "pay-1", orderId: "order-1", status: "APPROVED", amountCents: 9980, processedAt: PROCESSED_AT }),
-    );
+    const { gateway, calls } = gatewayWith(() => json(202, pending("pay-1")));
 
     await gateway.charge(charge);
 
@@ -60,41 +59,23 @@ describe("HttpPaymentGateway", () => {
     });
   });
 
-  it("APPROVED → approved com a referência e o processedAt do gateway", async () => {
-    const { gateway } = gatewayWith(() =>
-      json(201, { id: "pay-1", orderId: "order-1", status: "APPROVED", amountCents: 9980, processedAt: PROCESSED_AT }),
-    );
+  it("202 PENDING → aceito, com a referência do pagamento (o resultado vem pelo webhook)", async () => {
+    const { gateway } = gatewayWith(() => json(202, pending("pay-1")));
 
-    expect(await gateway.charge(charge)).toEqual({
-      status: "approved",
-      reference: "pay-1",
-      processedAt: new Date(PROCESSED_AT),
-    });
+    expect(await gateway.charge(charge)).toEqual({ reference: "pay-1" });
   });
 
-  it("DECLINED → declined com o motivo (recusa é resultado, não erro)", async () => {
+  it("replay da mesma chave já processado (APPROVED/DECLINED) → a mesma referência", async () => {
     const { gateway } = gatewayWith(() =>
-      json(201, {
-        id: "pay-2",
-        orderId: "order-1",
-        status: "DECLINED",
-        reason: "Sem saldo",
-        amountCents: 9980,
-        processedAt: PROCESSED_AT,
-      }),
+      json(202, { ...pending("pay-2"), status: "DECLINED", reason: "Sem saldo", processedAt: CREATED_AT }),
     );
 
-    expect(await gateway.charge(charge)).toEqual({
-      status: "declined",
-      reference: "pay-2",
-      reason: "Sem saldo",
-      processedAt: new Date(PROCESSED_AT),
-    });
+    expect(await gateway.charge(charge)).toEqual({ reference: "pay-2" });
   });
 
-  it("POST /refunds com paymentId e valor → referência e processedAt do estorno", async () => {
+  it("POST /refunds com paymentId e valor → referência do estorno", async () => {
     const { gateway, calls } = gatewayWith(() =>
-      json(201, { id: "refund-1", paymentId: "pay-1", amountCents: 9980, processedAt: PROCESSED_AT }),
+      json(202, { id: "refund-1", paymentId: "pay-1", orderId: "order-1", status: "PENDING", amountCents: 9980, createdAt: CREATED_AT }),
     );
 
     const result = await gateway.refund({
@@ -103,7 +84,7 @@ describe("HttpPaymentGateway", () => {
       amountCents: 9980,
     });
 
-    expect(result).toEqual({ reference: "refund-1", processedAt: new Date(PROCESSED_AT) });
+    expect(result).toEqual({ reference: "refund-1" });
     expect(calls[0]?.url).toBe("http://payment:8081/refunds");
     expect(calls[0]?.init.headers).toMatchObject({ "idempotency-key": "refund:order-1" });
     expect(JSON.parse(calls[0]?.init.body as string)).toEqual({ paymentId: "pay-1", amountCents: 9980 });
@@ -145,8 +126,8 @@ describe("HttpPaymentGateway", () => {
     expect(error).toMatchObject({ status });
   });
 
-  it("201 fora do contrato → Error comum (nem indisponível, nem recusada)", async () => {
-    const { gateway } = gatewayWith(() => json(201, { status: "MAYBE" }));
+  it("202 fora do contrato (sem id) → Error comum (nem indisponível, nem recusada)", async () => {
+    const { gateway } = gatewayWith(() => json(202, { status: "MAYBE" }));
 
     const error: unknown = await gateway.charge(charge).catch((e: unknown) => e);
 

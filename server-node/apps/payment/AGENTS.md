@@ -5,7 +5,7 @@ Simulador de gateway de pagamento (Express 5 + Zod + pino). Contrato em [`contra
 ## Como funciona
 
 - **Assíncrono, com webhook.** `POST /payments` e `POST /refunds` só aceitam (202, `status: PENDING`). Depois de `PROCESSING_DELAY_MS`, o gateway decide o resultado e faz um `POST` em `WEBHOOK_URL` com `payment.approved`, `payment.declined` ou `refund.succeeded`. `GET /payments/:id` e `GET /refunds/:id` devolvem o estado atual.
-- **Pendente na api:** o worker da api (`HttpPaymentGateway`) ainda espera a v1 do contrato (201 com o resultado), e a rota de webhook da api ainda não existe. Até lá, o fluxo de pedido não avança com este serviço.
+- **Na api:** o worker só pede (`HttpPaymentGateway` lê o 202) e a rota `POST /webhooks/payments` aplica o resultado. O `Refund` leva o `orderId`, para a api não precisar buscar o pedido pela referência.
 - **Regras pelo final do cartão:** em `src/gateway/card-behavior.ts` (funções puras), com a tabela no contrato. A disponibilidade (503) é decidida no aceite e o resultado (aprovado ou recusado), no processamento.
 - **Idempotência:** `Idempotency-Key` por endpoint (`InMemoryIdempotencyStore`). Mesma chave e mesmo corpo → 202 com o estado atual e `Idempotent-Replayed: true`, sem novo processamento nem novo webhook. Outro corpo → 409. Um 503 também registra a chave, para contar as tentativas do final `0003`.
 - **Webhook at-least-once** (`src/webhook/webhook-sender.ts`): só um 2xx confirma a entrega. Qualquer outro status, timeout (`WEBHOOK_TIMEOUT_MS`) ou erro de rede agenda uma nova tentativa pelos atrasos de `WEBHOOK_RETRY_DELAYS_MS`. Esgotadas as tentativas, loga `webhook.gave_up` e desiste. Headers: `Webhook-Id` (= `id` do evento, para a api deduplicar), `Webhook-Attempt` e o `traceparent` da requisição original.
