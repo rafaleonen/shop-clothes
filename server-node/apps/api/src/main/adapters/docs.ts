@@ -8,7 +8,12 @@ export function registerDocs(app: App) {
     openapi: {
       openapi: "3.1.0",
       info: { title: "Shop Clothes API", version: "0.1.0" },
-      tags: [{ name: "system", description: "Saúde do serviço" }],
+      tags: [
+        { name: "system", description: "Saúde do serviço" },
+        { name: "categories", description: "Árvore de categorias do catálogo" },
+        { name: "sessions", description: "Login, cadastro, refresh e logout" },
+        { name: "users", description: "Perfil e consulta de usuários" },
+      ],
       components: {
         securitySchemes: {
           bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT" },

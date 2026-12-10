@@ -86,6 +86,31 @@ describe("DrizzleUserRepository", () => {
     });
   });
 
+  describe("find", () => {
+    it("devolve só os usuários do papel, ordenados por nome", async () => {
+      expectRight(await repository.create(maria()));
+      expectRight(await repository.create(joao()));
+      expectRight(
+        await repository.create(
+          makeUser(
+            {
+              name: personName("Carlos Admin"),
+              email: email("carlos@example.com"),
+              role: UserRoleEnum.Admin,
+            },
+            "00000000-0000-4000-8000-000000000003",
+          ),
+        ),
+      );
+
+      const customers = await repository.find(UserRoleEnum.Customer);
+      const admins = await repository.find(UserRoleEnum.Admin);
+
+      expect(customers.map((u) => u.name.value)).toEqual(["João Souza", "Maria Silva"]);
+      expect(admins.map((u) => u.id)).toEqual(["00000000-0000-4000-8000-000000000003"]);
+    });
+  });
+
   describe("findByEmail", () => {
     it("encontra pelo e-mail normalizado", async () => {
       expectRight(await repository.create(maria()));

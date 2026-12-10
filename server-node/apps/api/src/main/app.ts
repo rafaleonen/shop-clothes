@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import Fastify from "fastify";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
+import cookie from "@fastify/cookie";
 import {
   serializerCompiler,
   validatorCompiler,
@@ -12,13 +13,15 @@ import type { Config } from "@/infrastructure/config/env";
 import { registerErrors } from "./adapters/errors";
 import { registerDocs } from "./adapters/docs";
 import { registerRoutes } from "./adapters/routes";
+import type { HttpDependencies } from "./http-dependencies";
 
 export interface AppDeps {
   config: Config;
   pino: PinoInstance;
+  http: HttpDependencies;
 }
 
-export async function buildApp({ config, pino }: AppDeps) {
+export async function buildApp({ config, pino, http }: AppDeps) {
   const app = Fastify({
     loggerInstance: pino, // Fastify 5: usa o nosso pino (e cria um logger filho por requisição)
     requestIdHeader: "x-request-id", // aceita o id vindo do cliente/proxy...
@@ -35,9 +38,11 @@ export async function buildApp({ config, pino }: AppDeps) {
     credentials: true,
   });
 
+  await app.register(cookie); // request.cookies e reply.setCookie (refresh token no HttpOnlyCookie)
+
   registerDocs(app);
   registerErrors(app);
-  registerRoutes(app);
+  registerRoutes(app, http);
 
   return app;
 }

@@ -13,8 +13,8 @@ export type PgErrorCode = (typeof PgErrorCode)[keyof typeof PgErrorCode];
  * constraint violada (ex.: `categories_slug_key`); senão, `null`.
  *
  * O Drizzle embrulha o erro do driver num `DrizzleQueryError`, com o erro original em `cause`.
- * O postgres.js expõe `code` e `constraint_name` no `PostgresError`; a checagem é estrutural
- * para não acoplar o helper ao driver.
+ * O `pg` expõe `code` e `constraint` no `DatabaseError`; a checagem é estrutural para não
+ * acoplar o helper ao driver.
  */
 export function getViolatedConstraint(
   error: unknown,
@@ -31,15 +31,15 @@ export function getViolatedConstraint(
     seen.add(current);
     const {
       code: currentCode,
-      constraint_name,
+      constraint,
       cause,
     } = current as {
       code?: unknown;
-      constraint_name?: unknown;
+      constraint?: unknown;
       cause?: unknown;
     };
-    if (currentCode === code && typeof constraint_name === "string") {
-      return constraint_name;
+    if (currentCode === code && typeof constraint === "string") {
+      return constraint;
     }
     current = cause;
   }

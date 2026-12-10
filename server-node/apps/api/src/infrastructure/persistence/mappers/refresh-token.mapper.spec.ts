@@ -1,3 +1,4 @@
+import { AudienceEnum } from "@/domain/enums/refresh-token.enums";
 import { describe, expect, it } from "vitest";
 import { makeRefreshToken } from "@test/factories/make-refresh-token";
 import { RefreshTokenMapper } from "./refresh-token.mapper";
@@ -7,6 +8,7 @@ const row = {
   userId: "user-1",
   tokenHash: "hash-1",
   familyId: "family-1",
+  audience: "ADMIN" as const,
   createdAt: "2026-01-01T10:00:00.000Z",
   expiresAt: "2026-01-08T10:00:00.000Z",
   revokedAt: null,
@@ -21,6 +23,7 @@ describe("RefreshTokenMapper", () => {
       expect(token.userId).toBe("user-1");
       expect(token.tokenHash).toBe("hash-1");
       expect(token.familyId).toBe("family-1");
+      expect(token.audience).toBe(AudienceEnum.Admin);
       expect(token.createdAt).toEqual(new Date("2026-01-01T10:00:00Z"));
       expect(token.expiresAt).toEqual(new Date("2026-01-08T10:00:00Z"));
       expect(token.revokedAt).toBeNull();
@@ -49,6 +52,7 @@ describe("RefreshTokenMapper", () => {
         userId: "user-1",
         tokenHash: "hash-1",
         familyId: "family-1",
+        audience: "STORE",
         createdAt: "2026-01-01T10:00:00.000Z",
         expiresAt: "2026-01-08T10:00:00.000Z",
         revokedAt: "2026-01-03T08:00:00.000Z",

@@ -86,6 +86,7 @@ function clone(
     userId: token.userId,
     tokenHash: token.tokenHash,
     familyId: token.familyId,
+    audience: token.audience,
     createdAt: token.createdAt,
     expiresAt: token.expiresAt,
     revokedAt,

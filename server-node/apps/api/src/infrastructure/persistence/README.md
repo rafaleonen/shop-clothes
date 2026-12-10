@@ -45,8 +45,10 @@ Detalhes do arquivo gerado que os mappers precisam respeitar:
 
 ## 2. Conexão (`client.ts`)
 
-- `createDatabase({ url })` cria o cliente **postgres.js** e o `db` do Drizzle. Não existe instância global: quem chama é o `composition-root` (uma vez por processo) ou um teste de integração (uma por container).
-- `ping()` faz `SELECT 1` no boot (o postgres.js só conecta na primeira query); `close()` espera as queries em andamento.
+- `createDatabase({ url })` cria o `Pool` do **`pg`** (node-postgres) e o `db` do Drizzle (`drizzle-orm/node-postgres`). Não existe instância global: quem chama é o `composition-root` (uma vez por processo) ou um teste de integração (uma por container).
+- Por que `pg` e não postgres.js: o `pg` tem instrumentação oficial do OpenTelemetry (span por query, métricas do pool). Ver o [README da telemetria](../telemetry/README.md).
+- `ping()` faz `SELECT 1` no boot (o pool só conecta na primeira query); `close()` espera as queries em andamento e fecha o pool.
+- SQL cru (``db.execute(sql`...`)``) devolve o `QueryResult` do `pg`: as linhas estão em `.rows` (`const { rows } = await db.execute<{ id: string }>(...)`).
 - Tipos: `Database` (o `db`), `Transaction` (o `tx` do `db.transaction`) e **`DB = Database | Transaction`**, que é o que os repositórios recebem. É isso que permite o mesmo repositório rodar fora ou dentro da `UnitOfWork`.
 
 ## 3. Mapper (`mappers/<agregado>.mapper.ts`)
@@ -136,7 +138,7 @@ private async write(product: Product, query: () => Promise<void>) {
 ```
 
 - Compare pelo **nome da constraint** (está na migration), em uma constante no topo do arquivo, nunca só pelo SQLSTATE: um 23505 de outra constraint não é "SKU em uso".
-- O helper segue o `cause` do `DrizzleQueryError` e lê `code`/`constraint_name` do erro do postgres.js.
+- O helper segue o `cause` do `DrizzleQueryError` e lê `code`/`constraint` do `DatabaseError` do `pg`.
 - A porta declara o `Either` (`Promise<Either<ProductWriteError, void>>`) e documenta cada `left`.
 - Dentro de uma transação, uma violação **aborta a transação** no Postgres: não dá para continuar fazendo queries. Por isso o caso de uso deve devolver o `left` logo, e a `UnitOfWork` faz rollback.
 

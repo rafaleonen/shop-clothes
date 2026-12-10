@@ -25,3 +25,21 @@ export class SlugAlreadyInUseError extends DomainError {
     super(`Slug já está em uso: ${slug}`);
   }
 }
+
+/** O que impede apagar a categoria (FKs com ON DELETE RESTRICT). */
+export type CategoryInUseReason = "children" | "products";
+
+export class CategoryInUseError extends DomainError {
+  readonly code = "category_in_use";
+  readonly kind = "conflict" as const;
+  constructor(
+    categoryId: string,
+    readonly reason: CategoryInUseReason,
+  ) {
+    super(
+      reason === "children"
+        ? `A categoria ${categoryId} tem subcategorias: mova ou apague as filhas antes`
+        : `A categoria ${categoryId} tem produtos: mova os produtos antes`,
+    );
+  }
+}

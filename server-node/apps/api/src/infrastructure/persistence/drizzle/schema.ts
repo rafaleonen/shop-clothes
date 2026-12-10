@@ -32,6 +32,7 @@ export const stockMovementType = pgEnum("stock_movement_type", [
   "COMMIT",
   "ADJUST",
 ]);
+export const tokenAudience = pgEnum("token_audience", ["STORE", "ADMIN"]);
 export const userRole = pgEnum("user_role", ["CUSTOMER", "ADMIN"]);
 
 export const users = pgTable(
@@ -79,6 +80,7 @@ export const refreshTokens = pgTable(
       mode: "string",
     }).notNull(),
     revokedAt: timestamp("revoked_at", { withTimezone: true, mode: "string" }),
+    audience: tokenAudience().notNull(),
   },
   (table) => [
     index("refresh_tokens_family_id_idx").using(

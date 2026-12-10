@@ -1,11 +1,8 @@
 import { describe, it, expect, afterAll } from "vitest";
-import pino from "pino";
-import { buildApp } from "@/main/app";
-import { loadConfig } from "@/infrastructure/config/env";
+import { makeTestApp } from "@test/helpers/make-test-app";
 
 describe("GET /health", () => {
-  const config = loadConfig({ NODE_ENV: "test", LOG_LEVEL: "silent" });
-  const appPromise = buildApp({ config, pino: pino({ level: "silent" }) });
+  const appPromise = makeTestApp();
   afterAll(async () => (await appPromise).close());
 
   it("responde 200 com status ok", async () => {

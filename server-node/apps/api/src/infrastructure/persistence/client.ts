@@ -1,5 +1,5 @@
-import { drizzle } from "drizzle-orm/postgres-js";
-import postgres from "postgres";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
 import * as schema from "./drizzle/schema";
 
 export interface DatabaseOptions {
@@ -7,21 +7,26 @@ export interface DatabaseOptions {
 }
 
 /**
- * Cria o cliente postgres.js e a instância do Drizzle. Não há instância global: quem chama é o
- * composition-root (uma vez por processo) ou os testes (uma por container do Testcontainers).
+ * Cria o pool do `pg` (node-postgres) e a instância do Drizzle. Não há instância global: quem
+ * chama é o composition-root (uma vez por processo) ou os testes (uma por container do
+ * Testcontainers).
+ *
+ * Driver `pg` (e não postgres.js) por causa da observabilidade: o `pg` tem instrumentação
+ * oficial do OpenTelemetry (`@opentelemetry/instrumentation-pg`), que gera um span por query e
+ * as métricas do pool. Ver infrastructure/telemetry/README.md.
  */
 export function createDatabase({ url }: DatabaseOptions) {
-  const client = postgres(url);
-  const db = drizzle({ client, schema });
+  const pool = new Pool({ connectionString: url });
+  const db = drizzle({ client: pool, schema });
 
   return {
     db,
-    /** Falha no boot se o Postgres estiver fora do ar (o postgres.js só conecta na primeira query). */
+    /** Falha no boot se o Postgres estiver fora do ar (o pool só conecta na primeira query). */
     ping: async (): Promise<void> => {
-      await client`SELECT 1`;
+      await pool.query("SELECT 1");
     },
-    /** Espera as queries em andamento e fecha as conexões. */
-    close: (): Promise<void> => client.end(),
+    /** Espera as queries em andamento e fecha as conexões do pool. */
+    close: (): Promise<void> => pool.end(),
   };
 }
 

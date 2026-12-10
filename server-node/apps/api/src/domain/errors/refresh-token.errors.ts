@@ -19,3 +19,15 @@ export class RefreshTokenReusedError extends DomainError {
     super("Sessão inválida: faça login novamente");
   }
 }
+
+/**
+ * Refresh token ausente, desconhecido ou que não vale mais para a audience (ex.: o usuário
+ * deixou de ser ADMIN). Mesma mensagem dos outros: o cliente só precisa fazer login de novo.
+ */
+export class InvalidRefreshTokenError extends DomainError {
+  readonly code = "invalid_refresh_token";
+  readonly kind = "unauthorized" as const;
+  constructor() {
+    super("Sessão inválida: faça login novamente");
+  }
+}

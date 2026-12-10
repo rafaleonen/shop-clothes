@@ -1,5 +1,6 @@
 import { left, right, type Either } from "@/core/either";
 import { User } from "@/domain/entities/user.entity";
+import type { UserRole } from "@/domain/enums/user.enums";
 import { EmailAlreadyInUseError } from "@/domain/errors/user.errors";
 import type { UserRepository } from "@/domain/repositories/user.repository";
 import type { Email } from "@/domain/value-objects/email.vo";
@@ -8,6 +9,7 @@ import type { Email } from "@/domain/value-objects/email.vo";
  * UserRepository em memória, com o mesmo comportamento do Drizzle:
  * - guarda e devolve **cópias**: alterar a entidade sem chamar update não muda o "banco";
  * - e-mail único (constraint users_email_key) → EmailAlreadyInUseError;
+ * - find filtra pelo papel e ordena por nome;
  * - update não altera createdAt.
  */
 export class InMemoryUserRepository implements UserRepository {
@@ -20,6 +22,15 @@ export class InMemoryUserRepository implements UserRepository {
   /** Cópias de tudo o que está gravado, para asserções. */
   get items(): User[] {
     return [...this.rows.values()].map((u) => clone(u));
+  }
+
+  find(role: UserRole): Promise<User[]> {
+    return Promise.resolve(
+      [...this.rows.values()]
+        .filter((u) => u.role === role)
+        .sort((a, b) => a.name.value.localeCompare(b.name.value))
+        .map((row) => clone(row)),
+    );
   }
 
   findById(id: string): Promise<User | null> {

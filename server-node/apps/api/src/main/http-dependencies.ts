@@ -1,0 +1,132 @@
+import type { Clock } from "@/application/ports/clock";
+import type { Hasher } from "@/application/ports/hasher";
+import type { IdGenerator } from "@/application/ports/id-generator";
+import type { RefreshTokenGenerator } from "@/application/ports/refresh-token-generator";
+import type { TokenGenerator } from "@/application/ports/token-generator";
+import type { Repositories } from "@/application/ports/unit-of-work";
+import { CreateCategory } from "@/application/use-cases/category/create-category.use-case";
+import { DeleteCategory } from "@/application/use-cases/category/delete-category.use-case";
+import { LoadCategories } from "@/application/use-cases/category/load-categories.use-case";
+import { LoadCategoryById } from "@/application/use-cases/category/load-category-by-id.use-case";
+import { LoadCategoryBySlug } from "@/application/use-cases/category/load-category-by-slug.use-case";
+import { UpdateCategory } from "@/application/use-cases/category/update-category.use-case";
+import { Login } from "@/application/use-cases/sessions/login.use-case";
+import { Logout } from "@/application/use-cases/sessions/logout.use-case";
+import { RefreshSession } from "@/application/use-cases/sessions/refresh-session.use-case";
+import { SessionIssuer } from "@/application/use-cases/sessions/session-issuer";
+import { Signup } from "@/application/use-cases/sessions/signup.use-case";
+import { ChangeUserPassword } from "@/application/use-cases/user/change-user-password.use-case";
+import { CreateUser } from "@/application/use-cases/user/create-user.use-case";
+import { LoadUserByEmail } from "@/application/use-cases/user/load-user-by-email.use-case";
+import { LoadUserById } from "@/application/use-cases/user/load-user-by-id.use-case";
+import { LoadUsers } from "@/application/use-cases/user/load-users.use-case";
+import { UpdateUser } from "@/application/use-cases/user/update-user.use-case";
+import { CategoryHierarchyService } from "@/domain/services/category-hierarchy.service";
+import { CategoryController } from "@/presentation/controllers/category.controller";
+import { SessionController } from "@/presentation/controllers/session.controller";
+import { UserController } from "@/presentation/controllers/user.controller";
+import { HttpOnlyCookie } from "@/presentation/cookie/http-only-cookie";
+import {
+  makeAuthenticate,
+  type AuthenticateHook,
+} from "@/presentation/plugins/authenticate";
+
+/** O que as rotas recebem: controllers prontos e os hooks de autenticação por audience. */
+export interface HttpDependencies {
+  authenticate: { store: AuthenticateHook; admin: AuthenticateHook };
+  controllers: {
+    categories: CategoryController;
+    users: UserController;
+    sessions: SessionController;
+  };
+}
+
+export interface HttpDependenciesInput {
+  repositories: Repositories;
+  idGenerator: IdGenerator;
+  tokens: TokenGenerator;
+  hasher: Hasher;
+  clock: Clock;
+  refreshTokenGenerator: RefreshTokenGenerator;
+  /** Vida do refresh token: no banco e no `maxAge` do cookie. */
+  refreshTokenTtlSeconds: number;
+  /** Cookie só por HTTPS. Desligado em dev/test (http://localhost). */
+  secureCookies: boolean;
+}
+
+/**
+ * Monta casos de uso e controllers a partir das portas. Separado do composition-root (que cria
+ * as conexões) para os testes de rota usarem a mesma montagem com repositórios em memória.
+ */
+export function createHttpDependencies({
+  repositories,
+  idGenerator,
+  tokens,
+  hasher,
+  clock,
+  refreshTokenGenerator,
+  refreshTokenTtlSeconds,
+  secureCookies,
+}: HttpDependenciesInput): HttpDependencies {
+  const { categories, users, refreshTokens } = repositories;
+  const refreshTokenTtlMs = refreshTokenTtlSeconds * 1000;
+
+  const createUser = new CreateUser(users, idGenerator, hasher, clock);
+  const sessionIssuer = new SessionIssuer(
+    refreshTokens,
+    refreshTokenGenerator,
+    tokens,
+    idGenerator,
+    clock,
+    refreshTokenTtlMs,
+  );
+  // Um cookie por audience, com path na própria rota: só refresh e logout o recebem.
+  const refreshCookie = (aud: "store" | "admin") =>
+    new HttpOnlyCookie({
+      name: `${aud}_refresh_token`,
+      path: `/sessions/${aud}`,
+      maxAgeSeconds: refreshTokenTtlSeconds,
+      secure: secureCookies,
+    });
+
+  return {
+    authenticate: {
+      store: makeAuthenticate(tokens, "store"),
+      admin: makeAuthenticate(tokens, "admin"),
+    },
+    controllers: {
+      categories: new CategoryController({
+        create: new CreateCategory(categories, idGenerator),
+        update: new UpdateCategory(categories, new CategoryHierarchyService()),
+        delete: new DeleteCategory(categories),
+        list: new LoadCategories(categories),
+        findById: new LoadCategoryById(categories),
+        findBySlug: new LoadCategoryBySlug(categories),
+      }),
+      users: new UserController({
+        list: new LoadUsers(users),
+        findById: new LoadUserById(users),
+        findByEmail: new LoadUserByEmail(users),
+        update: new UpdateUser(users, clock),
+        changePassword: new ChangeUserPassword(users, hasher, clock),
+      }),
+      sessions: new SessionController(
+        {
+          login: new Login(users, hasher, sessionIssuer),
+          signup: new Signup(createUser, sessionIssuer),
+          refresh: new RefreshSession(
+            refreshTokens,
+            users,
+            refreshTokenGenerator,
+            tokens,
+            idGenerator,
+            clock,
+            refreshTokenTtlMs,
+          ),
+          logout: new Logout(refreshTokens, refreshTokenGenerator, clock),
+        },
+        { store: refreshCookie("store"), admin: refreshCookie("admin") },
+      ),
+    },
+  };
+}

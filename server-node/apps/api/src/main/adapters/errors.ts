@@ -1,10 +1,12 @@
 import type { FastifyError } from "fastify";
+import { hasZodFastifySchemaValidationErrors } from "fastify-type-provider-zod";
 import type { App } from "@/main/types";
 import { DomainError } from "@/core/error";
 import { HttpError } from "@/presentation/errors/http-error";
 import {
   handleDomainError,
   handleHttpError,
+  handleSchemaValidationError,
 } from "@/presentation/errors/error-handler";
 
 export function registerErrors(app: App) {
@@ -17,6 +19,11 @@ export function registerErrors(app: App) {
     // Erro de http que escapou (ex: lançado pela camada http)
     if (error instanceof HttpError) {
       return handleHttpError(error, reply);
+    }
+
+    // Params, querystring ou body fora do schema Zod da rota: 400 com as issues por campo.
+    if (hasZodFastifySchemaValidationErrors(error)) {
+      return handleSchemaValidationError(error, reply);
     }
 
     // Erro 4xx de plugin ou do próprio Fastify (rate limit, JSON inválido...).

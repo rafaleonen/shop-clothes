@@ -1,19 +1,30 @@
 import type { UserRepository } from "@/domain/repositories/user.repository";
 import type { DB } from "../client";
 import type { User } from "@/domain/entities/user.entity";
+import type { UserRole } from "@/domain/enums/user.enums";
 import type { Email } from "@/domain/value-objects/email.vo";
 import { left, right, type Either } from "@/core/either";
 import { EmailAlreadyInUseError } from "@/domain/errors/user.errors";
 import { users } from "../drizzle/schema";
 import { UserMapper } from "../mappers/user.mapper";
 import { getUniqueViolationConstraint } from "../helpers/constraint-violation";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 
 /** Nome da constraint em contracts/db/migrations/0001_create_users_table.sql. */
 const EMAIL_UNIQUE_CONSTRAINT = "users_email_key";
 
 export class DrizzleUserRepository implements UserRepository {
   constructor(private readonly db: DB) {}
+
+  async find(role: UserRole): Promise<User[]> {
+    const rows = await this.db
+      .select()
+      .from(users)
+      .where(eq(users.role, role))
+      .orderBy(asc(users.name));
+
+    return rows.map((row) => UserMapper.toDomain(row));
+  }
 
   async findById(id: string): Promise<User | null> {
     const [row] = await this.db

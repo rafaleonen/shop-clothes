@@ -14,6 +14,7 @@ import { HttpInstrumentation } from "@opentelemetry/instrumentation-http";
 import { FastifyOtelInstrumentation } from "@fastify/otel";
 import { IORedisInstrumentation } from "@opentelemetry/instrumentation-ioredis";
 import { PinoInstrumentation } from "@opentelemetry/instrumentation-pino";
+import { PgInstrumentation } from "@opentelemetry/instrumentation-pg";
 import { RuntimeNodeInstrumentation } from "@opentelemetry/instrumentation-runtime-node";
 
 export interface TelemetryOptions {
@@ -37,12 +38,13 @@ const isIgnoredPath = (url: string | undefined) =>
  * Instrumentações (automáticas, por monkey-patching; por isso o SDK sobe antes do app):
  * - http: span SERVER de cada requisição e a métrica `http.server.request.duration` (RED);
  * - @fastify/otel: spans de rota/hooks e o `http.route` (sem ele a métrica não separa por rota);
+ * - pg: um span por query (com o SQL, sem os parâmetros) e as métricas do pool de conexões;
  * - ioredis: um span por comando;
  * - pino: `trace_id`/`span_id` em toda linha logada dentro de um span, e envio dos logs ao Loki;
  * - runtime-node: event loop, GC e heap (para comparar as stacks no k6).
  *
  * Fora daqui, feito à mão: RabbitMQ (infrastructure/messaging/messaging-telemetry.ts), por
- * causa do outbox. O Postgres (postgres.js) não tem instrumentação oficial.
+ * causa do outbox.
  */
 export function createTelemetrySdk(options: TelemetryOptions): NodeSDK {
   return new NodeSDK({
@@ -76,6 +78,13 @@ export function createTelemetrySdk(options: TelemetryOptions): NodeSDK {
           // Liga o trace ao x-request-id (o mesmo que aparece nos logs do Fastify).
           span.setAttribute("http.request.id", request.id);
         },
+      }),
+      new PgInstrumentation({
+        // Só queries dentro de um trace (requisição, mensagem). Sem isso, o polling do relay do
+        // outbox (um SELECT ... FOR UPDATE por segundo) viraria um trace novo a cada segundo.
+        requireParentSpan: true,
+        // Sem span por "pegar conexão do pool": ruído. As métricas do pool continuam.
+        ignoreConnectSpans: true,
       }),
       new IORedisInstrumentation(),
       new PinoInstrumentation(), // campos trace_id, span_id, trace_flags

@@ -23,6 +23,20 @@ const envSchema = z.object({
   // Tentativas extras antes da DLQ, e o intervalo entre elas.
   RABBITMQ_MAX_RETRIES: z.coerce.number().int().nonnegative().default(5),
   RABBITMQ_RETRY_DELAY_MS: z.coerce.number().int().positive().default(5000),
+  // JWT (HS256): chave em hex, com pelo menos 32 bytes. O padrão só serve para dev local
+  // (projeto sem deploy); gere outra com `openssl rand -hex 32`.
+  JWT_SECRET: z
+    .string()
+    .regex(/^[0-9a-f]{64,}$/i, "use pelo menos 32 bytes em hex")
+    .default("00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"),
+  // `iss` gravado e conferido no access token.
+  JWT_ISSUER: z.string().default("shop-clothes-api"),
+  // Vida do refresh token (cookie HttpOnly). O access token (JWT) vive 30 min, no JoseTokenGenerator.
+  REFRESH_TOKEN_TTL_SECONDS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(60 * 60 * 24 * 7), // 7 dias
   // Relay do outbox: espera entre lotes quando não há pendentes, e o tamanho de cada lote.
   OUTBOX_RELAY_INTERVAL_MS: z.coerce.number().int().positive().default(1000),
   OUTBOX_RELAY_BATCH_SIZE: z.coerce.number().int().positive().default(100),

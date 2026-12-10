@@ -1,5 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { SlugAlreadyInUseError } from "@/domain/errors/category.errors";
+import {
+  CategoryInUseError,
+  CategoryNotFoundError,
+  SlugAlreadyInUseError,
+} from "@/domain/errors/category.errors";
+import { DrizzleProductRepository } from "./drizzle-product.repository";
+import { makeProduct } from "@test/factories/make-product";
 import { makeCategory } from "@test/factories/make-category";
 import { expectLeft, expectRight } from "@test/helpers/either";
 import { startTestDatabase, type TestDatabase } from "@test/helpers/postgres";
@@ -78,10 +84,12 @@ describe("DrizzleCategoryRepository", () => {
       expect(await repository.findById(OTHER_ID)).toBeNull();
     });
 
-    it("outras violações (pai inexistente) sobem como exceção", async () => {
-      await expect(
-        repository.create(child({ parentId: MISSING_ID })),
-      ).rejects.toThrow();
+    it("pai inexistente devolve CategoryNotFoundError e não grava", async () => {
+      const error = expectLeft(
+        await repository.create(child({ parentId: MISSING_ID })),
+      );
+
+      expect(error).toBeInstanceOf(CategoryNotFoundError);
       expect(await repository.findById(CHILD_ID)).toBeNull();
     });
   });
@@ -198,6 +206,92 @@ describe("DrizzleCategoryRepository", () => {
       expectRight(await repository.update(root()));
 
       expect(await repository.findById(ROOT_ID)).toBeNull();
+    });
+  });
+
+  describe("find", () => {
+    it("devolve todas, ordenadas por nome", async () => {
+      expectRight(await repository.create(root()));
+      expectRight(await repository.create(child()));
+
+      const all = await repository.find();
+
+      expect(all.map((c) => c.name.value)).toEqual(["Camisetas", "Roupas"]);
+    });
+  });
+
+  describe("findAncestorIds", () => {
+    const GRANDCHILD_ID = "00000000-0000-4000-8000-000000000004";
+
+    beforeEach(async () => {
+      expectRight(await repository.create(root()));
+      expectRight(await repository.create(child()));
+      expectRight(
+        await repository.create(
+          makeCategory(
+            {
+              name: categoryName("Manga longa"),
+              slug: slug("manga-longa"),
+              parentId: CHILD_ID,
+            },
+            GRANDCHILD_ID,
+          ),
+        ),
+      );
+    });
+
+    it("devolve os ancestrais do pai direto até a raiz", async () => {
+      expect(await repository.findAncestorIds(GRANDCHILD_ID)).toEqual([
+        CHILD_ID,
+        ROOT_ID,
+      ]);
+    });
+
+    it("raiz ou inexistente devolve lista vazia", async () => {
+      expect(await repository.findAncestorIds(ROOT_ID)).toEqual([]);
+      expect(await repository.findAncestorIds(MISSING_ID)).toEqual([]);
+    });
+  });
+
+  describe("delete", () => {
+    it("apaga uma categoria sem filhas nem produtos", async () => {
+      expectRight(await repository.create(root()));
+
+      expectRight(await repository.delete(ROOT_ID));
+
+      expect(await repository.findById(ROOT_ID)).toBeNull();
+    });
+
+    it("com filhas devolve CategoryInUseError(children) e não apaga", async () => {
+      expectRight(await repository.create(root()));
+      expectRight(await repository.create(child()));
+
+      const error = expectLeft(await repository.delete(ROOT_ID));
+
+      expect(error).toBeInstanceOf(CategoryInUseError);
+      expect(error).toMatchObject({ reason: "children" });
+      expect(await repository.findById(ROOT_ID)).not.toBeNull();
+    });
+
+    it("com produtos devolve CategoryInUseError(products) e não apaga", async () => {
+      expectRight(await repository.create(root()));
+      expectRight(
+        await new DrizzleProductRepository(database.db).create(
+          makeProduct(
+            { categoryId: ROOT_ID },
+            "00000000-0000-4000-8000-0000000000a1",
+          ),
+        ),
+      );
+
+      const error = expectLeft(await repository.delete(ROOT_ID));
+
+      expect(error).toMatchObject({ reason: "products" });
+      expect(await repository.findById(ROOT_ID)).not.toBeNull();
+    });
+
+    it("inexistente não faz nada", async () => {
+      expectRight(await repository.delete(MISSING_ID));
     });
   });
 });

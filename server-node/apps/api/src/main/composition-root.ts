@@ -31,6 +31,14 @@ import { StockAllocationService } from "@/domain/services/stock-allocation.servi
 import { SystemClock } from "@/infrastructure/clock/system-clock";
 import { PublishOutboxBatch } from "@/application/use-cases/outbox/publish-outbox-batch.use-case";
 import { OutboxRelay } from "@/infrastructure/messaging/outbox-relay";
+import { JoseTokenGenerator } from "@/infrastructure/crypto/jose-token-generator";
+import { UuidIdGenerator } from "@/infrastructure/crypto/uuid-id-generator";
+import { Argon2Hasher } from "@/infrastructure/crypto/argon2-hasher";
+import { CryptoRefreshTokenGenerator } from "@/infrastructure/crypto/crypto-refresh-token-generator";
+import {
+  createHttpDependencies,
+  type HttpDependencies,
+} from "./http-dependencies";
 
 /**
  * Tudo o que a aplicação precisa, já montado. Os campos são tipados pelas **portas**
@@ -45,6 +53,8 @@ export interface Container {
   repositories: Repositories;
   /** Várias escritas atômicas (ex.: checkout grava pedido, estoque e outbox juntos). */
   unitOfWork: UnitOfWork;
+  /** Controllers e hooks de autenticação, para o buildApp registrar as rotas. */
+  http: HttpDependencies;
   /** Para de consumir mensagens, esperando as que estão em processamento. */
   stopConsumers(): Promise<void>;
   /** Para o relay do outbox e fecha as conexões (Postgres, RabbitMQ, Redis). Chame depois de fechar o Fastify. */
@@ -131,12 +141,25 @@ export async function createContainer(config: Config): Promise<Container> {
   );
   outboxRelay.start();
 
+  // ---- HTTP: casos de uso e controllers sobre os repositórios fora de transação. ----
+  const http = createHttpDependencies({
+    repositories,
+    idGenerator: new UuidIdGenerator(),
+    tokens: new JoseTokenGenerator(config.JWT_SECRET, config.JWT_ISSUER),
+    hasher: new Argon2Hasher(),
+    clock,
+    refreshTokenGenerator: new CryptoRefreshTokenGenerator(),
+    refreshTokenTtlSeconds: config.REFRESH_TOKEN_TTL_SECONDS,
+    secureCookies: config.NODE_ENV === "production",
+  });
+
   return {
     config,
     pino,
     logger,
     repositories,
     unitOfWork,
+    http,
     stopConsumers: async () => {
       await Promise.all(consumers.map((c) => c.stop()));
     },

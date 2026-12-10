@@ -18,6 +18,7 @@
   },
   "type": "module",
   "dependencies": {
+    "@fastify/cookie": "^11.1.5",
     "@fastify/cors": "^11.4.3",
     "@fastify/helmet": "^13.2.1",
     "@fastify/otel": "^1.0.2",
@@ -30,6 +31,7 @@
     "@opentelemetry/instrumentation": "^0.302.0",
     "@opentelemetry/instrumentation-http": "^0.302.0",
     "@opentelemetry/instrumentation-ioredis": "^0.74.1",
+    "@opentelemetry/instrumentation-pg": "^0.79.1",
     "@opentelemetry/instrumentation-pino": "^0.72.1",
     "@opentelemetry/instrumentation-runtime-node": "^0.39.1",
     "@opentelemetry/resources": "^3.1.2",
@@ -47,8 +49,8 @@
     "import-in-the-middle": "3.7.1",
     "ioredis": "^6.1.1",
     "jose": "^6.3.0",
+    "pg": "^8.23.1",
     "pino": "^10.4.0",
-    "postgres": "^4.2.0",
     "uuid": "^14.0.3",
     "zod": "^4.6.7"
   },
@@ -60,6 +62,7 @@
     "@testcontainers/rabbitmq": "^12.2.2",
     "@testcontainers/redis": "^12.2.2",
     "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
     "@typescript/native": "npm:typescript@^7.0.2",
     "drizzle-kit": "^0.31.11",
     "eslint": "^10.16.0",

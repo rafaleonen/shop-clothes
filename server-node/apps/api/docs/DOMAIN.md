@@ -15,7 +15,7 @@ src/core/                      # shared kernel: não importa nada do projeto
 
 src/domain/
 ├── value-objects/  *.vo.ts           # Money, Quantity, StockLevel, Sku, Slug, Email, Phone, CardLast4,
-│                                     # ProductName, PersonName, CategoryName, OrderLines, CartLine, CartLines
+│                                     # ProductName, PersonName, CategoryName, Password, OrderLines, CartLine, CartLines
 ├── entities/       *.entity.ts       # Order, OrderItem, Product, StockItem, User, Category, Cart, RefreshToken
 ├── enums/          *.enums.ts        # status e tipos + máquina de estados (TRANSITIONS, canTransition)
 ├── errors/         *.errors.ts       # erros de domínio por assunto (order, stock, product, cart, category, ...)
@@ -47,7 +47,7 @@ Modelo: `value-objects/money.vo.ts`, `stock-level.vo.ts`, `product-name.vo.ts`.
 
 1. Estende `ValueObject<Props>`. Construtor **`private`**: só as fábricas estáticas criam instâncias.
 2. **Fábrica de entrada** (`of`, `create` ou `fromCents`): valida e normaliza (trim, lowercase, só dígitos...) e retorna `Either<InvalidValueError, VO>`. Um VO nunca existe inválido.
-3. **`restore(value)`**: reconstrói a partir do banco sem validar nem normalizar. Só o mapper de persistência e os testes usam.
+3. **`restore(value)`**: reconstrói a partir do banco sem validar nem normalizar. Só o mapper de persistência e os testes usam. Exceção: `Password` (texto puro a caminho do `Hasher`) nunca é gravado, então não tem `restore`, e `toString`/`toJSON` devolvem `[REDACTED]`.
 4. Imutável: operações retornam um novo VO (`money.add(other)`), nunca alteram `this.props`.
 5. Operações que não têm como falhar, dadas as garantias dos tipos, retornam o VO direto e lançam `RangeError` no caso impossível (helper privado `unsafe`). Operações cuja falha é regra de negócio continuam retornando `Either` (ex.: `Money.subtract`, `Quantity.add` acima de `MAX`).
 6. Um tipo por conceito, mesmo que a regra seja igual: `ProductName` e `PersonName` estendem `NonEmptyText`, mas não são intercambiáveis nem iguais por `equals`. O `field` do erro é o nome da classe (`"ProductName"`).

@@ -26,6 +26,11 @@ export class InMemoryProductRepository implements ProductRepository {
     private readonly categories?: InMemoryCategoryRepository,
   ) {
     for (const p of products) this.rows.set(p.id, clone(p));
+    // O outro lado da FK: categoria com produtos não pode ser apagada.
+    if (categories) {
+      categories.isReferencedByProduct = (categoryId) =>
+        [...this.rows.values()].some((p) => p.categoryId === categoryId);
+    }
   }
 
   /** Cópias de tudo o que está gravado, para asserções. */

@@ -6,9 +6,9 @@ import { createContainer } from "./composition-root";
 async function main(): Promise<void> {
   // A env é lida uma única vez, aqui, e entra no container: ninguém mais lê process.env.
   const container = await createContainer(loadConfig());
-  const { config, pino, logger } = container;
+  const { config, pino, logger, http } = container;
 
-  const app = await buildApp({ config, pino });
+  const app = await buildApp({ config, pino, http });
 
   // Graceful shutdown: para de aceitar conexões novas, termina as em andamento, fecha recursos
   let shuttingDown = false;

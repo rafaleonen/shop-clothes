@@ -73,19 +73,33 @@ export class User extends AggregateRoot<UserProps> {
     return this.props.updatedAt;
   }
 
-  changeEmail(newEmail: Email): void {
+  // As mudanças não falham: os valores já chegam como VOs válidos. Unicidade do e-mail é do
+  // caso de uso + unique do banco; conferir a senha atual é do caso de uso (precisa do Hasher).
+
+  changeEmail(newEmail: Email, now: Date): void {
     this.props.email = newEmail;
+    this.touch(now);
   }
 
-  changeName(newName: PersonName): void {
+  changeName(newName: PersonName, now: Date): void {
     this.props.name = newName;
+    this.touch(now);
   }
 
-  changePhone(newPhone: Phone): void {
+  /** null remove o telefone (e com ele o push pelo ntfy). */
+  changePhone(newPhone: Phone | null, now: Date): void {
     this.props.phone = newPhone;
+    this.touch(now);
   }
 
-  changePassword(newPasswordHash: string): void {
+  /** Recebe o hash, nunca a senha em texto: quem gera é o Hasher, no caso de uso. */
+  changePassword(newPasswordHash: string, now: Date): void {
     this.props.passwordHash = newPasswordHash;
+    this.touch(now);
+  }
+
+  /** Registra quando o usuário mudou pela última vez. `now` vem de fora (testes determinísticos). */
+  private touch(now: Date): void {
+    this.props.updatedAt = now;
   }
 }

@@ -1,4 +1,4 @@
-import type { FastifyReply } from "fastify";
+import type { FastifyReply, FastifySchemaValidationError } from "fastify";
 import type { ZodError } from "zod";
 import type { DomainError } from "@/core/error";
 import { InvalidValueError } from "@/domain/errors/shared.errors";
@@ -30,16 +30,56 @@ export function handleHttpError(error: HttpError, reply: FastifyReply) {
     .send({ code: error.code, message: error.message });
 }
 
-export function handleZodValidationError(
-  zodError: ZodError,
+export interface ValidationIssue {
+  /** Caminho do campo dentro da parte validada (ex.: "parentId", "items.0.quantity"). */
+  field: string;
+  message: string;
+}
+
+/** Resposta 400 única para entrada inválida, venha de onde vier a validação. */
+function sendValidationError(
   reply: FastifyReply,
+  issues: ValidationIssue[],
+  location?: string,
 ) {
   return reply.status(400).send({
     code: "VALIDATION_ERROR",
     message: "Dados inválidos.",
-    issues: zodError.issues.map((issue) => ({
+    ...(location ? { location } : {}),
+    issues,
+  });
+}
+
+/** Para um `safeParse` feito à mão (fora do schema da rota). */
+export function handleZodValidationError(
+  zodError: ZodError,
+  reply: FastifyReply,
+) {
+  return sendValidationError(
+    reply,
+    zodError.issues.map((issue) => ({
       field: issue.path.join("."),
       message: issue.message,
     })),
-  });
+  );
+}
+
+/**
+ * Para a validação do schema da rota (params, querystring, body, headers), feita pelo
+ * `validatorCompiler` do fastify-type-provider-zod antes do handler. O Fastify lança um erro
+ * 400 com as issues em `validation` (path no formato JSON Pointer: "/parentId") e a parte
+ * validada em `validationContext`.
+ */
+export function handleSchemaValidationError(
+  error: { validation: FastifySchemaValidationError[]; validationContext?: string },
+  reply: FastifyReply,
+) {
+  return sendValidationError(
+    reply,
+    error.validation.map((issue) => ({
+      field: issue.instancePath.replace(/^\//, "").replaceAll("/", "."),
+      message: issue.message ?? "inválido",
+    })),
+    error.validationContext,
+  );
 }

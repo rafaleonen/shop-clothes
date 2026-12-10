@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { expectLeft, expectRight } from "@test/helpers/either";
 import { makeRefreshToken } from "@test/factories/make-refresh-token";
+import { AudienceEnum } from "@/domain/enums/refresh-token.enums";
 import { RefreshToken } from "./refresh-token.entity";
 import {
   RefreshTokenExpiredError,
@@ -21,6 +22,7 @@ describe("RefreshToken", () => {
         userId: "user-1",
         tokenHash: "hash",
         familyId: "family-1",
+        audience: AudienceEnum.Admin,
         now: T0,
         ttlMs: 7 * DAY,
       });
@@ -29,6 +31,7 @@ describe("RefreshToken", () => {
       expect(token.userId).toBe("user-1");
       expect(token.tokenHash).toBe("hash");
       expect(token.familyId).toBe("family-1");
+      expect(token.audience).toBe(AudienceEnum.Admin);
       expect(token.createdAt).toBe(T0);
       expect(token.expiresAt).toEqual(EXPIRES);
       expect(token.revokedAt).toBeNull();
@@ -43,6 +46,7 @@ describe("RefreshToken", () => {
             userId: "u",
             tokenHash: "h",
             familyId: "f",
+            audience: AudienceEnum.Admin,
             now: T0,
             ttlMs,
           }),
@@ -92,8 +96,8 @@ describe("RefreshToken", () => {
       ttlMs: 7 * DAY,
     });
 
-    it("revoga este token e devolve um novo na mesma família", () => {
-      const token = makeRefreshToken();
+    it("revoga este token e devolve um novo na mesma família e audience", () => {
+      const token = makeRefreshToken({ audience: AudienceEnum.Admin });
       const now = at(DAY);
 
       const next = expectRight(token.rotate(rotation(now)));
@@ -103,6 +107,7 @@ describe("RefreshToken", () => {
       expect(next.tokenHash).toBe("hash-2");
       expect(next.userId).toBe(token.userId);
       expect(next.familyId).toBe(token.familyId);
+      expect(next.audience).toBe(AudienceEnum.Admin);
       expect(next.createdAt).toEqual(now);
       expect(next.expiresAt).toEqual(at(8 * DAY));
       expect(next.isActive(now)).toBe(true);

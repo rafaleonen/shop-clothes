@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { RefreshToken } from "@/domain/entities/refresh-token.entity";
+import { AudienceEnum } from "@/domain/enums/refresh-token.enums";
 import { makeRefreshToken } from "@test/factories/make-refresh-token";
 import { makeUser } from "@test/factories/make-user";
 import { expectRight } from "@test/helpers/either";
@@ -87,6 +88,15 @@ describe("DrizzleRefreshTokenRepository", () => {
       expect(found.expiresAt).toEqual(new Date("2026-01-08T10:00:00Z"));
       expect(found.revokedAt).toBeNull();
     });
+
+    it.each([AudienceEnum.Store, AudienceEnum.Admin])(
+      "grava e lê a audience %s (ENUM token_audience)",
+      async (audience) => {
+        await repository.create(token({ audience }));
+
+        expect((await repository.findByHash(`hash-${TOKEN_ID}`))?.audience).toBe(audience);
+      },
+    );
 
     it("devolve null quando nenhum hash bate", async () => {
       await repository.create(token());

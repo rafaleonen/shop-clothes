@@ -1,5 +1,6 @@
 import { AggregateRoot } from "@/core/aggregate-root";
 import { left, right, type Either } from "@/core/either";
+import type { Audience } from "@/domain/enums/refresh-token.enums";
 import {
   RefreshTokenExpiredError,
   RefreshTokenReusedError,
@@ -9,6 +10,7 @@ export interface RefreshTokenProps {
   userId: string;
   tokenHash: string; // só o hash é guardado; o token em si vai para o cliente
   familyId: string; // todos os tokens gerados a partir do mesmo login
+  audience: Audience; // loja ou painel: define o access token emitido no refresh
   createdAt: Date;
   expiresAt: Date;
   revokedAt: Date | null;
@@ -18,6 +20,7 @@ export interface CreateRefreshTokenProps {
   userId: string;
   tokenHash: string;
   familyId: string;
+  audience: Audience;
   now: Date;
   ttlMs: number; // vem da config (validada no boot)
 }
@@ -45,6 +48,7 @@ export class RefreshToken extends AggregateRoot<RefreshTokenProps> {
       userId: props.userId,
       tokenHash: props.tokenHash,
       familyId: props.familyId,
+      audience: props.audience,
       createdAt: props.now,
       expiresAt: new Date(props.now.getTime() + props.ttlMs),
       revokedAt: null,
@@ -66,6 +70,10 @@ export class RefreshToken extends AggregateRoot<RefreshTokenProps> {
 
   get familyId(): string {
     return this.props.familyId;
+  }
+
+  get audience(): Audience {
+    return this.props.audience;
   }
 
   get createdAt(): Date {
@@ -98,7 +106,7 @@ export class RefreshToken extends AggregateRoot<RefreshTokenProps> {
   }
 
   /**
-   * Troca este token por um novo, na mesma família (rotação a cada refresh).
+   * Troca este token por um novo, na mesma família e audience (rotação a cada refresh).
    * - Já revogado → RefreshTokenReusedError: alguém reusou um token antigo; revogue a família.
    * - Expirado → RefreshTokenExpiredError.
    * Em caso de erro, este token não muda.
@@ -117,6 +125,7 @@ export class RefreshToken extends AggregateRoot<RefreshTokenProps> {
         userId: this.props.userId,
         tokenHash: props.newTokenHash,
         familyId: this.props.familyId,
+        audience: this.props.audience,
         now: props.now,
         ttlMs: props.ttlMs,
       }),

@@ -47,7 +47,7 @@ export async function startTestDatabase(): Promise<TestDatabase> {
   return {
     db: database.db,
     truncate: async () => {
-      const rows = await database.db.execute<{ tablename: string }>(
+      const { rows } = await database.db.execute<{ tablename: string }>(
         sql`SELECT tablename FROM pg_tables WHERE schemaname = 'public'`,
       );
       const tables = rows.map((row) => `"${row.tablename}"`).join(", ");

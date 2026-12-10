@@ -1,0 +1,45 @@
+import pino from "pino";
+import type { Clock } from "@/application/ports/clock";
+import type { Repositories } from "@/application/ports/unit-of-work";
+import { loadConfig } from "@/infrastructure/config/env";
+import { UuidIdGenerator } from "@/infrastructure/crypto/uuid-id-generator";
+import { buildApp } from "@/main/app";
+import { createHttpDependencies } from "@/main/http-dependencies";
+import { FakeHasher } from "@test/fakes/fake-hasher";
+import { FakeRefreshTokenGenerator } from "@test/fakes/fake-refresh-token-generator";
+import { FakeTokenGenerator } from "@test/fakes/fake-token-generator";
+import { FixedClock } from "@test/fakes/fixed-clock";
+import { InMemoryUnitOfWork } from "@test/fakes/in-memory-unit-of-work";
+
+export interface TestAppOptions {
+  /** Repositórios em memória a usar; os ausentes nascem vazios. */
+  repositories?: Partial<Repositories>;
+  /** Padrão: FixedClock em 2026-01-01T10:00:00Z. */
+  clock?: Clock;
+}
+
+/**
+ * O app de verdade (plugins, error handler, rotas, casos de uso), com config de teste, log
+ * desligado, repositórios em memória, FakeTokenGenerator ("fake-token:<aud>:<sub>"),
+ * FakeHasher ("hashed:<senha>"), FakeRefreshTokenGenerator ("refresh-1", hash "hash:<token>")
+ * e FixedClock.
+ * Sem Postgres/Redis/RabbitMQ: serve para testar plugins e rotas via `app.inject`.
+ * Rotas extras do teste entram antes do primeiro `inject` (o Fastify fecha o registro no ready).
+ */
+export function makeTestApp({
+  repositories = {},
+  clock = new FixedClock(),
+}: TestAppOptions = {}) {
+  const config = loadConfig({ NODE_ENV: "test", LOG_LEVEL: "silent" });
+  const http = createHttpDependencies({
+    repositories: new InMemoryUnitOfWork(repositories).repositories,
+    idGenerator: new UuidIdGenerator(),
+    tokens: new FakeTokenGenerator(),
+    hasher: new FakeHasher(),
+    clock,
+    refreshTokenGenerator: new FakeRefreshTokenGenerator(),
+    refreshTokenTtlSeconds: config.REFRESH_TOKEN_TTL_SECONDS,
+    secureCookies: false,
+  });
+  return buildApp({ config, pino: pino({ level: "silent" }), http });
+}

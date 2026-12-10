@@ -22,7 +22,7 @@ if (!config.OTEL_SDK_DISABLED) {
   // Só os pacotes que o NOSSO código ESM importa e que têm instrumentação. Os que chegam por
   // `require` (ex.: o `http` dentro do Fastify) já são pegos sem hook. Instrumentou um pacote
   // novo importado com `import`? Inclua aqui, senão ele não é instrumentado.
-  register({ include: ["pino", "ioredis"] });
+  register({ include: ["pino", "ioredis", "pg"] });
 
   const sdk = createTelemetrySdk({
     serviceName: "api",

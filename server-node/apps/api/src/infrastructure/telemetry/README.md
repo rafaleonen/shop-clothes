@@ -38,11 +38,11 @@ As duas primeiras são validadas com Zod (`loadTelemetryConfig`); as outras são
 | --- | --- | --- |
 | HTTP (`node:http`) | `@opentelemetry/instrumentation-http` | Span SERVER por requisição; métrica `http.server.request.duration` |
 | Fastify | `@fastify/otel` (`registerOnInitialization`) | Spans de hooks e handler; preenche `http.route` (sem ele a métrica não separa por rota) e `http.request.id` (= `reqId` dos logs) |
+| Postgres (`pg`) | `@opentelemetry/instrumentation-pg` | Span CLIENT por query (`pg.query:SELECT shop`, com o SQL e sem os parâmetros) e métricas `db.client.operation.duration` e `db.client.connection.*` (pool). Só dentro de um trace (`requireParentSpan`): o polling do relay do outbox não vira um trace por segundo. Sem span de "pegar conexão do pool" (`ignoreConnectSpans`) |
 | Redis (ioredis) | `@opentelemetry/instrumentation-ioredis` | Span CLIENT por comando |
 | Logs (pino) | `@opentelemetry/instrumentation-pino` | `trace_id`, `span_id`, `trace_flags` em toda linha logada dentro de um span, e cópia de cada log para o Loki |
 | Runtime | `@opentelemetry/instrumentation-runtime-node` | Event loop (delay, utilização), GC, heap |
 | RabbitMQ | **à mão** (`messaging-telemetry.ts`) | Spans PRODUCER/CONSUMER e `messaging.process.duration` |
-| Postgres (postgres.js) | **não instrumentado** | Não há instrumentação oficial para o postgres.js; as queries não aparecem como spans |
 
 `/health`, `/docs` e `/openai.json` ficam fora dos traces (só poluiriam o Tempo).
 
@@ -56,6 +56,7 @@ POST /checkout (SERVER)                                   ← instrumentation-ht
         … commit; segundos depois, o relay (sem contexto nenhum) …
   └─ publish order.paid (PRODUCER)   pai = traceparent do outbox; a mensagem sai com o traceparent DESTE span
         └─ process api.best-sellers (CONSUMER)   pai = traceparent da mensagem
+              ├─ pg.query (CLIENT, Postgres: inbox, estoque...)
               ├─ ZINCRBY / EVAL (CLIENT, Redis)
               └─ logs do consumer com o mesmo trace_id
 ```
@@ -73,6 +74,8 @@ Por que à mão e não `@opentelemetry/instrumentation-amqplib`: com o outbox, q
 | --- | --- | --- |
 | `http_server_request_duration_seconds` | `http_route`, `http_request_method`, `http_response_status_code` | RED por endpoint e SLO de latência (ex.: checkout p99 < 500 ms) |
 | `messaging_process_duration_seconds` | `messaging_destination_name` (fila), `messaging_outcome`, `error_type` | RED por consumer |
+| `db_client_operation_duration_seconds` | `db_operation_name`, `db_collection_name` | Latência das queries |
+| `db_client_connection_count` / `_max` / `_pending_requests` | `db_client_connection_state` (`idle`, `used`) | Pool de conexões: saturação sob carga (k6) |
 | `nodejs_eventloop_*`, `v8js_*` | | Saúde do processo; comparar stacks no k6 |
 
 Exemplos de PromQL:
@@ -110,7 +113,6 @@ O `service.name` é `api` em todas as stacks (uma de pé por vez). No Tempo, Nod
 
 ## Pendências
 
-- **Postgres sem spans**: o postgres.js não tem instrumentação oficial. Saídas: spans à mão na `DrizzleUnitOfWork`, ou trocar o driver por `pg` (que tem `@opentelemetry/instrumentation-pg`).
 - **Métricas de negócio** (pedidos/min, taxa de recusa, tempo até entrega) entram com o checkout e os consumers de status, atrás de uma porta em `application/ports`.
 - **Profundidade das filas**: vem do RabbitMQ (plugin `rabbitmq_prometheus`), não da api.
 - **Dashboards, alertas e SLOs** no Grafana.

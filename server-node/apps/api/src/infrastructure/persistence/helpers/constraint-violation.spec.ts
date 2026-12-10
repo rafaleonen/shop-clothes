@@ -8,7 +8,7 @@ import {
 function pgError(code: string, constraintName?: string): Error {
   return Object.assign(new Error("erro do postgres"), {
     code,
-    constraint_name: constraintName,
+    constraint: constraintName,
   });
 }
 
