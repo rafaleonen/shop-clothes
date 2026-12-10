@@ -1,28 +1,70 @@
-import { ArrowRight, Settings, CreditCard, Package, Send, ShoppingCart, Truck, User, Users } from 'lucide-react'
+import {
+  ArrowDownToLine,
+  ArrowRight,
+  ArrowUpFromLine,
+  CreditCard,
+  Equal,
+  Eye,
+  EyeOff,
+  Package,
+  PackagePlus,
+  Pencil,
+  Plus,
+  Send,
+  Settings,
+  ShoppingCart,
+  SlidersHorizontal,
+  Trash2,
+  Truck,
+  User,
+  Users,
+  X,
+} from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import {
+  AddValueInput,
   Avatar,
+  Breadcrumb,
   Button,
   ButtonIcon,
   CartIndicator,
+  ColorSwatch,
   DropdownMenu,
+  Dropzone,
+  Field,
   FilterChip,
+  FormCard,
+  HistoryItem,
+  IconButton,
+  ImageSlot,
+  Input,
   KpiCard,
   NavLink,
+  OptionChip,
   OrderCard,
+  Pagination,
   ProductCard,
   QuantityStepper,
+  ResultRow,
   SearchInput,
+  SearchResultItem,
+  SegmentedControl,
   Select,
   SidebarItem,
   StatusTag,
   StockProgress,
+  StockValue,
+  Switch,
+  Tag,
+  Textarea,
   Timeline,
   type OrderStatus,
+  type PublishStatus,
 } from '../shared/ui'
 import hero from '../shared/assets/hero.png'
 
 const statuses: OrderStatus[] = ['pendente', 'pago', 'falhou', 'enviado', 'entregue']
+const publishStatuses: PublishStatus[] = ['ativo', 'rascunho', 'arquivado']
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -38,6 +80,16 @@ export function DesignSystemPage() {
   const [filter, setFilter] = useState('Todos')
   const [qty, setQty] = useState(1)
   const [expanded, setExpanded] = useState(false)
+  const [page, setPage] = useState(1)
+  const [published, setPublished] = useState(true)
+  const [movement, setMovement] = useState('entrada')
+  const [batchQty, setBatchQty] = useState(12)
+  const [colors, setColors] = useState([
+    { name: 'Branca', hex: '#F4F4F5' },
+    { name: 'Preta', hex: '#1A1A1A' },
+  ])
+  const [sizes, setSizes] = useState(['P', 'M', 'G'])
+  const [uploads, setUploads] = useState<string[]>([])
 
   return (
     <main className="mx-auto flex max-w-6xl flex-col gap-14 p-12">
@@ -203,7 +255,21 @@ export function DesignSystemPage() {
           </ProductCard.Info>
         </ProductCard.Root>
 
-        <OrderCard.Root className="flex-1">
+        <ProductCard.Root size="lg" className="w-75">
+          <ProductCard.Media>
+            <ProductCard.Image src={hero} alt="Camiseta Pulse" />
+            <ProductCard.Tag>Camisetas</ProductCard.Tag>
+          </ProductCard.Media>
+          <ProductCard.Info>
+            <ProductCard.Details>
+              <ProductCard.Name>Camiseta Pulse (lg)</ProductCard.Name>
+              <ProductCard.Meta>Mídia de 360px</ProductCard.Meta>
+            </ProductCard.Details>
+            <ProductCard.Price>R$ 149</ProductCard.Price>
+          </ProductCard.Info>
+        </ProductCard.Root>
+
+        <OrderCard.Root open={expanded} className="flex-1">
           <OrderCard.Header>
             <OrderCard.Id>
               <OrderCard.Title>Pedido #4826</OrderCard.Title>
@@ -215,6 +281,237 @@ export function DesignSystemPage() {
           </OrderCard.Header>
           {expanded && <OrderCard.Body className="text-muted">Itens do pedido…</OrderCard.Body>}
         </OrderCard.Root>
+      </Section>
+      <Section title="Botões de ícone e paginação">
+        <div className="flex gap-3">
+          <IconButton aria-label="Editar"><Pencil /></IconButton>
+          <IconButton aria-label="Ajustar estoque"><SlidersHorizontal /></IconButton>
+          <IconButton aria-label="Despublicar"><EyeOff /></IconButton>
+        </div>
+        <div className="flex gap-3">
+          <IconButton tone="accent" aria-label="Registrar entrada"><PackagePlus /></IconButton>
+          <IconButton tone="accent" aria-label="Publicar"><Eye /></IconButton>
+          <IconButton tone="accent" aria-label="Publicar" disabled><Eye /></IconButton>
+        </div>
+        <div className="flex gap-3">
+          <IconButton tone="danger" aria-label="Excluir"><Trash2 /></IconButton>
+          <IconButton tone="danger" aria-label="Remover linha"><X /></IconButton>
+        </div>
+        <div className="flex items-center gap-4">
+          <Pagination.Root>
+            <Pagination.Previous disabled={page === 1} onClick={() => setPage((p) => p - 1)} />
+            <Pagination.Next disabled={page === 3} onClick={() => setPage((p) => p + 1)} />
+          </Pagination.Root>
+          <span className="font-ui text-caption text-muted">Página {page} de 3</span>
+        </div>
+        <Button size="sm">
+          <ButtonIcon size="sm"><Plus /></ButtonIcon>
+          Criar produto
+        </Button>
+        <Button size="sm" variant="secondary">Cancelar</Button>
+        <Breadcrumb.Root>
+          <Breadcrumb.Item><Breadcrumb.Link href="#">Estoque</Breadcrumb.Link></Breadcrumb.Item>
+          <Breadcrumb.Separator />
+          <Breadcrumb.Item><Breadcrumb.Page>Entrada em lote</Breadcrumb.Page></Breadcrumb.Item>
+        </Breadcrumb.Root>
+      </Section>
+
+      <Section title="Campos de formulário">
+        <Field.Root required className="w-75">
+          <Field.Label>Nome do produto</Field.Label>
+          <Input.Root>
+            <Input.Control placeholder="Ex.: Tênis Volt Runner" />
+          </Input.Root>
+        </Field.Root>
+        <Field.Root required className="w-75">
+          <Field.Label>Preço</Field.Label>
+          <Input.Root>
+            <Input.Prefix>R$</Input.Prefix>
+            <Input.Control inputMode="decimal" defaultValue="119,00" />
+          </Input.Root>
+          <Field.Hint>Aplicado a todas as variantes.</Field.Hint>
+        </Field.Root>
+        <Field.Root required className="w-75">
+          <Field.Label>Categoria</Field.Label>
+          <Select.Root>
+            <Select.Trigger variant="field">
+              <Select.Value placeholder="Selecione uma categoria" />
+            </Select.Trigger>
+            <Select.Content>
+              <Select.Item value="camisetas">Camisetas</Select.Item>
+              <Select.Item value="calcas">Calças</Select.Item>
+              <Select.Item value="tenis">Tênis</Select.Item>
+            </Select.Content>
+          </Select.Root>
+        </Field.Root>
+        <Field.Root className="w-75">
+          <Field.Label>Descrição</Field.Label>
+          <Textarea placeholder="Materiais, caimento e detalhes." maxLength={500} />
+          <Field.Hint>Até 500 caracteres.</Field.Hint>
+        </Field.Root>
+        <Field.Root className="w-75">
+          <Field.Label>Estoque mínimo</Field.Label>
+          <Input.Root>
+            <Input.Control inputMode="numeric" defaultValue="12" />
+            <Input.Suffix>un.</Input.Suffix>
+          </Input.Root>
+        </Field.Root>
+        <Field.Root className="w-75">
+          <Field.Label>Adicionar produto</Field.Label>
+          <SearchInput variant="field" placeholder="Buscar por nome ou SKU" />
+        </Field.Root>
+        <Field.Root invalid className="w-75">
+          <Field.Label>SKU</Field.Label>
+          <Input.Root>
+            <Input.Control defaultValue="SL-TEN" />
+          </Input.Root>
+          <Field.Hint>SKU já cadastrado.</Field.Hint>
+        </Field.Root>
+        <SegmentedControl.Root
+          aria-label="Tipo de movimentação"
+          value={movement}
+          onValueChange={setMovement}
+          className="w-115"
+        >
+          <SegmentedControl.Item value="entrada"><ArrowDownToLine aria-hidden />Entrada</SegmentedControl.Item>
+          <SegmentedControl.Item value="saida"><ArrowUpFromLine aria-hidden />Saída</SegmentedControl.Item>
+          <SegmentedControl.Item value="definir"><Equal aria-hidden />Definir</SegmentedControl.Item>
+        </SegmentedControl.Root>
+        <div className="flex items-center gap-6">
+          <Switch aria-label="Publicado" checked={published} onCheckedChange={setPublished} />
+          <Switch aria-label="Desligado" />
+          <Switch size="sm" aria-label="Compacto ligado" defaultChecked />
+          <Switch size="sm" aria-label="Compacto desligado" />
+        </div>
+      </Section>
+
+      <Section title="Tags, chips e indicadores">
+        {publishStatuses.map((s) => <StatusTag key={s} status={s} />)}
+        <Tag>Camisetas</Tag>
+        <StockValue tone="low">11</StockValue>
+        <StockValue tone="incoming">+24</StockValue>
+        <span className="inline-flex items-center gap-1.5">
+          <StockValue tone="positive" size="sm">+12</StockValue>
+          <StockValue>34</StockValue>
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {colors.map((c) => (
+            <OptionChip
+              key={c.name}
+              swatch={c.hex}
+              onRemove={() => setColors((list) => list.filter((x) => x.name !== c.name))}
+            >
+              {c.name}
+            </OptionChip>
+          ))}
+          <AddValueInput
+            placeholder="Adicionar cor"
+            onAdd={(name) => setColors((list) => [...list, { name, hex: '#A855F7' }])}
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {sizes.map((size) => (
+            <OptionChip key={size} onRemove={() => setSizes((list) => list.filter((x) => x !== size))}>
+              {size}
+            </OptionChip>
+          ))}
+        </div>
+        <div className="flex items-center gap-2">
+          <ColorSwatch size="sm" color="#F4F4F5" label="Branca" />
+          <ColorSwatch color="#1A1A1A" label="Preta" />
+          <ColorSwatch size="lg" color="#A855F7" label="Roxa" />
+        </div>
+      </Section>
+
+      <Section title="Upload e imagens">
+        <Dropzone.Root
+          accept="image/*"
+          multiple
+          onFiles={(files) => setUploads((list) => [...list, ...files.map((f) => f.name)])}
+          className="w-80"
+        >
+          <Dropzone.Icon />
+          <Dropzone.Title>Arraste a imagem aqui</Dropzone.Title>
+          <Dropzone.Description>ou clique para selecionar</Dropzone.Description>
+        </Dropzone.Root>
+        <div className="flex gap-3">
+          <ImageSlot.Root cover>
+            <ImageSlot.Image src={hero} />
+            <ImageSlot.CoverTag />
+            <ImageSlot.Remove />
+          </ImageSlot.Root>
+          <ImageSlot.Root>
+            <ImageSlot.Image src={hero} />
+            <ImageSlot.Remove />
+          </ImageSlot.Root>
+          <ImageSlot.Add
+            multiple
+            onFiles={(files) => setUploads((list) => [...list, ...files.map((f) => f.name)])}
+          />
+        </div>
+        {uploads.length > 0 && (
+          <p className="w-full font-mono text-[11px] text-muted">Recebidos: {uploads.join(', ')}</p>
+        )}
+      </Section>
+
+      <Section title="Listas, quantidade e resumo">
+        <QuantityStepper.Root variant="input" value={batchQty} onValueChange={setBatchQty} min={0} max={999}>
+          <QuantityStepper.Decrement />
+          <QuantityStepper.Input />
+          <QuantityStepper.Increment />
+        </QuantityStepper.Root>
+        <div className="flex w-120 flex-col gap-1">
+          <SearchResultItem.Root>
+            <SearchResultItem.Thumb src={hero} />
+            <SearchResultItem.Text>
+              <SearchResultItem.Name>Tênis Night Court</SearchResultItem.Name>
+              <SearchResultItem.Meta>SL-TEN-NGT-PT · 9 disponíveis</SearchResultItem.Meta>
+            </SearchResultItem.Text>
+            <SearchResultItem.Action />
+          </SearchResultItem.Root>
+          <SearchResultItem.Root added>
+            <SearchResultItem.Thumb src={hero} />
+            <SearchResultItem.Text>
+              <SearchResultItem.Name>Tênis Volt Runner</SearchResultItem.Name>
+              <SearchResultItem.Meta>SL-TEN-VOL-BR · 11 disponíveis</SearchResultItem.Meta>
+            </SearchResultItem.Text>
+            <SearchResultItem.Action />
+          </SearchResultItem.Root>
+        </div>
+        <ul className="flex w-80 flex-col gap-4">
+          <HistoryItem.Root>
+            <HistoryItem.Icon><ArrowDownToLine /></HistoryItem.Icon>
+            <HistoryItem.Content>
+              <HistoryItem.Title>Entrada de fornecedor</HistoryItem.Title>
+              <HistoryItem.Date dateTime="2026-11-28T09:15">28/11 · 09:15</HistoryItem.Date>
+            </HistoryItem.Content>
+            <StockValue tone="positive">+20</StockValue>
+          </HistoryItem.Root>
+          <HistoryItem.Root>
+            <HistoryItem.Icon><ArrowUpFromLine /></HistoryItem.Icon>
+            <HistoryItem.Content>
+              <HistoryItem.Title>Saída por avaria</HistoryItem.Title>
+              <HistoryItem.Date dateTime="2026-11-27T16:40">27/11 · 16:40</HistoryItem.Date>
+            </HistoryItem.Content>
+            <StockValue tone="negative">−3</StockValue>
+          </HistoryItem.Root>
+        </ul>
+        <div className="flex w-75 flex-col gap-3.5">
+          <ResultRow label="Disponível" before={11} after={21} />
+          <ResultRow label="Reservado" before={2} after={2} />
+        </div>
+        <FormCard.Root className="w-100">
+          <FormCard.Header>
+            <FormCard.Title>Informações básicas</FormCard.Title>
+            <FormCard.Description>Como o produto aparece no catálogo.</FormCard.Description>
+          </FormCard.Header>
+          <Field.Root required>
+            <Field.Label>Nome do produto</Field.Label>
+            <Input.Root>
+              <Input.Control placeholder="Ex.: Tênis Volt Runner" />
+            </Input.Root>
+          </Field.Root>
+        </FormCard.Root>
       </Section>
     </main>
   )

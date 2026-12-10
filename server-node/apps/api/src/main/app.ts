@@ -3,6 +3,7 @@ import Fastify from "fastify";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import cookie from "@fastify/cookie";
+import multipart from "@fastify/multipart";
 import {
   serializerCompiler,
   validatorCompiler,
@@ -39,6 +40,13 @@ export async function buildApp({ config, pino, http }: AppDeps) {
   });
 
   await app.register(cookie); // request.cookies e reply.setCookie (refresh token no HttpOnlyCookie)
+
+  // multipart/form-data em stream (request.file()): upload da imagem do produto. Um arquivo por
+  // requisição. O limite de tamanho de verdade é do caso de uso (conta os bytes e cancela o
+  // upload); este, um byte acima, só garante que o multipart nunca corte o arquivo antes.
+  await app.register(multipart, {
+    limits: { files: 1, fileSize: config.PRODUCT_IMAGE_MAX_BYTES + 1 },
+  });
 
   registerDocs(app);
   registerErrors(app);

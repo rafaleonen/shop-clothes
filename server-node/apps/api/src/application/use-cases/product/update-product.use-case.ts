@@ -9,6 +9,7 @@ import {
 import type { InvalidValueError } from "@/domain/errors/shared.errors";
 import type { CategoryRepository } from "@/domain/repositories/category.repository";
 import type { ProductRepository } from "@/domain/repositories/product.repository";
+import { ImageUrl } from "@/domain/value-objects/image-url.vo";
 import { Money } from "@/domain/value-objects/money.vo";
 import { ProductName } from "@/domain/value-objects/product-name.vo";
 
@@ -23,6 +24,11 @@ export interface UpdateProductInput {
   priceCents?: number;
   categoryId?: string;
   active?: boolean;
+  /**
+   * URL de uma imagem já hospedada; `null` remove a imagem. Para enviar o arquivo, o caminho é
+   * o `UploadProductImage` (`POST /products/:id/image`), que grava a URL pelo mesmo `changeImage`.
+   */
+  imageUrl?: string | null;
 }
 
 export type UpdateProductError =
@@ -66,6 +72,16 @@ export class UpdateProduct {
         return left(new CategoryNotFoundError(input.categoryId));
       }
       product.changeCategory(input.categoryId, now);
+    }
+
+    if (input.imageUrl !== undefined) {
+      if (input.imageUrl === null) {
+        product.changeImage(null, now);
+      } else {
+        const imageUrl = ImageUrl.of(input.imageUrl);
+        if (imageUrl.isLeft()) return left(imageUrl.value);
+        product.changeImage(imageUrl.value, now);
+      }
     }
 
     if (input.active === true) product.activate(now);

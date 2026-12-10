@@ -15,7 +15,6 @@ import {
   formatDateTime,
   formatPrice,
 } from "../../shared/lib/format";
-import { cn } from "../../shared/lib/tv";
 import { OrderCard, StatusTag, Timeline } from "../../shared/ui";
 
 const steps: Record<OrderStep, { label: string; icon: LucideIcon }> = {
@@ -57,7 +56,7 @@ export function OrderDetailsCard({
   const total = subtotal + order.shipping;
 
   return (
-    <OrderCard.Root className={cn(expanded && "border-accent/35")}>
+    <OrderCard.Root open={expanded}>
       <OrderCard.Header className="gap-10">
         <OrderCard.Id>
           <OrderCard.Title>Pedido #{order.number}</OrderCard.Title>

@@ -4,6 +4,7 @@ import { healthRoutes } from "@/presentation/routes/health.routes";
 import { orderRoutes } from "@/presentation/routes/order.routes";
 import { paymentWebhookRoutes } from "@/presentation/routes/payment-webhook.routes";
 import { productRoutes } from "@/presentation/routes/product.routes";
+import { productImageRoutes } from "@/presentation/routes/product-image.routes";
 import { sessionRoutes } from "@/presentation/routes/session.routes";
 import { stockRoutes } from "@/presentation/routes/stock.routes";
 import { userRoutes } from "@/presentation/routes/user.routes";
@@ -18,6 +19,10 @@ export function registerRoutes(app: App, { authenticate, controllers }: HttpDepe
   });
   app.register(productRoutes, {
     controller: controllers.products,
+    authenticateAdmin: authenticate.admin,
+  });
+  app.register(productImageRoutes, {
+    controller: controllers.productImages,
     authenticateAdmin: authenticate.admin,
   });
   app.register(stockRoutes, {

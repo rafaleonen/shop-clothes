@@ -119,6 +119,7 @@ function clone(product: Product, createdAt = product.createdAt): Product {
     name: product.name,
     description: product.description,
     price: product.price,
+    imageUrl: product.imageUrl,
     active: product.isActive,
     createdAt,
     updatedAt: product.updatedAt,

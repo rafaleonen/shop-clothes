@@ -17,12 +17,22 @@ const orderCard = tv({
     toggleIcon: 'size-[18px] transition-transform group-aria-expanded/toggle:rotate-180',
     body: 'border-t border-border px-7 py-[22px]',
   },
+  variants: {
+    open: {
+      true: { root: 'border-accent/35' },
+    },
+  },
 })
 
 const styles = orderCard()
 
-function OrderCardRoot({ className, ...props }: ComponentProps<'article'>) {
-  return <article className={styles.root({ className })} {...props} />
+type OrderCardRootProps = ComponentProps<'article'> & {
+  /** Destaca a borda quando o pedido está expandido. */
+  open?: boolean
+}
+
+function OrderCardRoot({ open = false, className, ...props }: OrderCardRootProps) {
+  return <article className={orderCard({ open }).root({ className })} {...props} />
 }
 
 function OrderCardHeader({ className, ...props }: ComponentProps<'header'>) {

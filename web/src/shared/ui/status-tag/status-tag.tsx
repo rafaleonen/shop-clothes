@@ -1,6 +1,6 @@
 import type { ComponentProps } from 'react'
 import { tv } from '../../lib/tv'
-import { statusLabels, type OrderStatus } from './status'
+import { statusLabels, type TagStatus } from './status'
 
 const statusTag = tv({
   slots: {
@@ -14,12 +14,15 @@ const statusTag = tv({
       falhou: { root: 'bg-danger/12 text-falhou' },
       enviado: { root: 'bg-accent/12 text-enviado' },
       entregue: { root: 'bg-positivo-kpi/12 text-entregue' },
-    } satisfies Record<OrderStatus, { root: string }>,
+      ativo: { root: 'bg-positivo-kpi/12 text-entregue' },
+      rascunho: { root: 'bg-amber-500/12 text-pendente' },
+      arquivado: { root: 'bg-white/5 text-muted' },
+    } satisfies Record<TagStatus, { root: string }>,
   },
   defaultVariants: { status: 'pendente' },
 })
 
-export type StatusTagProps = ComponentProps<'span'> & { status: OrderStatus }
+export type StatusTagProps = ComponentProps<'span'> & { status: TagStatus }
 
 export function StatusTag({ status, className, children, ...props }: StatusTagProps) {
   const styles = statusTag({ status })

@@ -21,10 +21,10 @@ type SidebarEntry = {
 
 const sidebarItems: SidebarEntry[] = [
   { to: "/admin", label: "Visão geral", icon: LayoutDashboard },
-  { to: "/admin/customers", label: "Clientes", icon: Users },
   { to: "/admin/orders", label: "Pedidos", icon: ShoppingCart },
-  { to: "/admin/produtos", label: "Produtos", icon: Package, disabled: true },
-  { to: "/admin/estoque", label: "Estoque", icon: Truck, disabled: true },
+  { to: "/admin/products", label: "Produtos", icon: Package },
+  { to: "/admin/stock", label: "Estoque", icon: Truck },
+  { to: "/admin/customers", label: "Clientes", icon: Users },
   { to: "/admin/configuracoes", label: "Configurações", icon: Settings, disabled: true },
 ];
 

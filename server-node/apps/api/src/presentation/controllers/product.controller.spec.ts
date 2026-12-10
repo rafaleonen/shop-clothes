@@ -61,6 +61,7 @@ describe("ProductController", () => {
         name: "Camiseta Básica",
         description: "Camiseta de algodão",
         priceCents: 4990,
+        imageUrl: null,
         active: true,
         createdAt: NOW.toISOString(),
         updatedAt: NOW.toISOString(),
@@ -87,6 +88,30 @@ describe("ProductController", () => {
     expect(spy.body).toMatchObject({ id: "product-new", sku: "CAL-001", description: "", active: true });
   });
 
+  it("create com imageUrl: o produto nasce com a imagem", async () => {
+    const imageUrl = "http://localhost:4566/shop-products/products/img-1.webp";
+    await sut.create({ categoryId: CATEGORY, sku: "cal-001", name: "Calça", priceCents: 9990, imageUrl }, spy.reply);
+
+    expect(spy.statusCode).toBe(201);
+    expect(spy.body).toMatchObject({ imageUrl });
+  });
+
+  it("create sem imageUrl: imageUrl null", async () => {
+    await sut.create({ categoryId: CATEGORY, sku: "cal-001", name: "Calça", priceCents: 9990 }, spy.reply);
+
+    expect(spy.body).toMatchObject({ imageUrl: null });
+  });
+
+  it("create com imageUrl inválida → 422 (ImageUrl)", async () => {
+    await sut.create(
+      { categoryId: CATEGORY, sku: "cal-001", name: "Calça", priceCents: 9990, imageUrl: "nao-e-url" },
+      spy.reply,
+    );
+
+    expect(spy.statusCode).toBe(422);
+    expect(spy.body).toMatchObject({ field: "ImageUrl" });
+  });
+
   it("create com SKU em uso → 409", async () => {
     await sut.create({ categoryId: CATEGORY, sku: "CAM-001", name: "Outra", priceCents: 1 }, spy.reply);
 
@@ -98,6 +123,20 @@ describe("ProductController", () => {
 
     expect(body).toMatchObject({ name: "Camiseta Básica", priceCents: 4990, active: false });
     expect(body).not.toHaveProperty("inStock");
+  });
+
+  it("update: imageUrl grava a imagem; null remove", async () => {
+    const url = "http://localhost:4566/shop-products/products/img-1.webp";
+
+    expect(await sut.update({ id: PRODUCT }, { imageUrl: url }, spy.reply)).toMatchObject({ imageUrl: url });
+    expect(await sut.update({ id: PRODUCT }, { imageUrl: null }, spy.reply)).toMatchObject({ imageUrl: null });
+  });
+
+  it("update com imageUrl que não é http(s) → 422 (ImageUrl)", async () => {
+    await sut.update({ id: PRODUCT }, { imageUrl: "ftp://cdn.example.com/a.webp" }, spy.reply);
+
+    expect(spy.statusCode).toBe(422);
+    expect(spy.body).toMatchObject({ field: "ImageUrl" });
   });
 
   it("update com preço fracionado → 422 (Money)", async () => {

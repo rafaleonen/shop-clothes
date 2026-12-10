@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeProduct } from "@test/factories/make-product";
-import { money, productName, sku } from "@test/helpers/value-objects";
+import { imageUrl, money, productName, sku } from "@test/helpers/value-objects";
 import { ProductMapper } from "./product.mapper";
 
 const row = {
@@ -10,6 +10,7 @@ const row = {
   name: "Camiseta Básica",
   description: "Camiseta de algodão",
   priceCents: 4990,
+  imageUrl: null,
   active: true,
   createdAt: "2026-01-01T10:00:00.000Z",
   updatedAt: "2026-01-02T10:00:00.000Z",
@@ -37,6 +38,13 @@ describe("ProductMapper", () => {
       );
     });
 
+    it("mapeia a imagem (null = sem imagem)", () => {
+      expect(ProductMapper.toDomain(row).imageUrl).toBeNull();
+
+      const url = "http://localhost:4566/shop-products/products/img-1.webp";
+      expect(ProductMapper.toDomain({ ...row, imageUrl: url }).imageUrl?.value).toBe(url);
+    });
+
     it("lê timestamptz no formato do Postgres (com fuso)", () => {
       const product = ProductMapper.toDomain({
         ...row,
@@ -60,6 +68,7 @@ describe("ProductMapper", () => {
           name: productName("Calça Jeans"),
           description: "",
           price: money(15990),
+          imageUrl: imageUrl("https://cdn.example.com/products/img-2.webp"),
           active: false,
           createdAt: new Date("2026-01-01T10:00:00Z"),
           updatedAt: new Date("2026-01-03T12:30:00Z"),
@@ -74,6 +83,7 @@ describe("ProductMapper", () => {
         name: "Calça Jeans",
         description: "",
         priceCents: 15990,
+        imageUrl: "https://cdn.example.com/products/img-2.webp",
         active: false,
         createdAt: "2026-01-01T10:00:00.000Z",
         updatedAt: "2026-01-03T12:30:00.000Z",

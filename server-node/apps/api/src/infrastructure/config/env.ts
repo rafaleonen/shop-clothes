@@ -31,6 +31,19 @@ const envSchema = z.object({
   // timeout = indisponível: a mensagem volta pelo retry e chama de novo com a mesma idempotency key.
   PAYMENT_URL: z.url().default("http://localhost:8081"),
   PAYMENT_TIMEOUT_MS: z.coerce.number().int().positive().default(3000),
+  // Storage das imagens de produto (S3; no dev, o LocalStack do infra/compose.base.yml).
+  // As credenciais padrão só servem para o LocalStack (que aceita qualquer par); fora dele,
+  // defina as de verdade (e o endpoint, ex.: https://s3.us-east-1.amazonaws.com).
+  S3_ENDPOINT: z.url().default("http://localhost:4566"),
+  S3_REGION: z.string().default("us-east-1"),
+  S3_BUCKET: z.string().default("shop-products"),
+  S3_ACCESS_KEY_ID: z.string().default("test"),
+  S3_SECRET_ACCESS_KEY: z.string().default("test"),
+  // Base das URLs públicas gravadas no produto (<base>/<bucket>/<key>): o endereço que o
+  // NAVEGADOR alcança, não o da rede do compose (ex.: localhost:4566, não localstack:4566).
+  S3_PUBLIC_URL: z.url().default("http://localhost:4566"),
+  // Tamanho máximo da imagem de produto. Conferido em stream: passou, o upload é cancelado.
+  PRODUCT_IMAGE_MAX_BYTES: z.coerce.number().int().positive().default(5 * 1024 * 1024), // 5 MiB
   // JWT (HS256): chave em hex, com pelo menos 32 bytes. O padrão só serve para dev local
   // (projeto sem deploy); gere outra com `openssl rand -hex 32`.
   JWT_SECRET: z

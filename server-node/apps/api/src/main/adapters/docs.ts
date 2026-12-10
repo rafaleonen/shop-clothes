@@ -3,6 +3,33 @@ import swagger from "@fastify/swagger";
 import scalar from "@scalar/fastify-api-reference";
 import { jsonSchemaTransform } from "fastify-type-provider-zod";
 
+/**
+ * Corpo das rotas de upload de imagem, **só para a documentação**. Essas rotas não têm `body` no
+ * schema: o validador Zod não lê multipart, e o arquivo chega em stream pelo @fastify/multipart.
+ * O transform abaixo injeta este JSON Schema na spec, sem passar pela validação.
+ */
+const imageUploadBody = {
+  type: "object",
+  required: ["file"],
+  properties: {
+    file: {
+      type: "string",
+      format: "binary",
+      description: "A imagem: webp, png ou jpeg, até 5 MiB (PRODUCT_IMAGE_MAX_BYTES).",
+    },
+  },
+};
+
+/** Converte os schemas Zod em JSON Schema e documenta o corpo das rotas multipart. */
+const transform: typeof jsonSchemaTransform = (input) => {
+  const output = jsonSchemaTransform(input);
+  const consumes = (input.schema as { consumes?: string[] } | undefined)?.consumes;
+  if (consumes?.includes("multipart/form-data")) {
+    output.schema = { ...output.schema, body: imageUploadBody };
+  }
+  return output;
+};
+
 export function registerDocs(app: App) {
   app.register(swagger, {
     openapi: {
@@ -24,7 +51,7 @@ export function registerDocs(app: App) {
         },
       },
     },
-    transform: jsonSchemaTransform, // converte os schemas Zod das rotas em JSON Schema/OpenAPI
+    transform, // Zod → JSON Schema/OpenAPI, mais o corpo das rotas multipart
   });
 
   // A própria spec, para o web gerar o cliente; fora do documento (`hide`).

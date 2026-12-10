@@ -46,7 +46,7 @@ shared/
 
 ## Tema e tokens
 
-- **Nunca** use hex soltos para cores do design. Use tokens: `bg-bg`, `bg-surface`, `border-border`, `text-fg`, `text-text-secondary`, `text-muted`, `text-accent`, `bg-accent-12`, `text-disabled-text`, `border-outline`, cores de status (`pendente`, `pago`, `falhou`, `enviado`, `entregue`, `positivo-kpi`, `danger`) etc. Consulte `globals.css` para a lista completa.
+- **Nunca** use hex soltos para cores do design. Use tokens: `bg-bg`, `bg-surface`, `border-border`, `text-fg`, `text-text-secondary`, `text-muted`, `text-accent`, `bg-accent-12`, `text-accent-soft`, `text-placeholder`, `bg-surface-raised`, `text-disabled-text`, `border-outline`, cores de status (`pendente`, `pago`, `falhou`, `enviado`, `entregue`, `positivo-kpi`, `danger`) etc. Consulte `globals.css` para a lista completa.
 - Variações de opacidade: modificador sobre o token (`bg-accent/12`, `border-white/15`), não crie tokens novos para isso.
 - Tipografia: famílias `font-display | font-sans | font-ui | font-mono`; escala `text-display | text-h1 | text-h2 | text-h3 | text-title | text-price | text-body-lg | text-body | text-eyebrow | text-caption | text-label` (cada token já define tamanho, line-height, tracking e peso).
 - Token novo é necessário? Adicione ao `@theme` em `globals.css`. Se for tamanho de texto (`--text-*`), registre-o também na lista em `shared/lib/tv.ts`.

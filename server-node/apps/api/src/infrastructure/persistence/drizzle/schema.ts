@@ -197,6 +197,7 @@ export const products = pgTable(
       withTimezone: true,
       mode: "string",
     }).notNull(),
+    imageUrl: text("image_url"),
   },
   (table) => [
     index("products_category_id_idx").using(
@@ -212,6 +213,10 @@ export const products = pgTable(
     check("products_sku_check", sql`sku ~ '^[A-Z0-9-]{3,32}$'::text`),
     check("products_name_check", sql`btrim(name) <> ''::text`),
     check("products_price_cents_check", sql`price_cents >= 0`),
+    check(
+      "products_image_url_check",
+      sql`(image_url ~ '^https?://'::text) AND (length(image_url) <= 2048)`,
+    ),
   ],
 );
 

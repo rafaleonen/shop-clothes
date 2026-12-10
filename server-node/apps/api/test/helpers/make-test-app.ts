@@ -1,5 +1,6 @@
 import pino from "pino";
 import type { Clock } from "@/application/ports/clock";
+import type { Store } from "@/application/ports/store";
 import type { Repositories } from "@/application/ports/unit-of-work";
 import { loadConfig } from "@/infrastructure/config/env";
 import { UuidIdGenerator } from "@/infrastructure/crypto/uuid-id-generator";
@@ -9,6 +10,7 @@ import { FakeHasher } from "@test/fakes/fake-hasher";
 import { FakeRefreshTokenGenerator } from "@test/fakes/fake-refresh-token-generator";
 import { FakeTokenGenerator } from "@test/fakes/fake-token-generator";
 import { FixedClock } from "@test/fakes/fixed-clock";
+import { InMemoryStore } from "@test/fakes/in-memory-store";
 import { InMemoryUnitOfWork } from "@test/fakes/in-memory-unit-of-work";
 import { SpyLogger } from "@test/fakes/spy-logger";
 import { InMemoryCartRepository } from "@test/repositories/in-memory-cart.repository";
@@ -25,6 +27,10 @@ export interface TestAppOptions {
   carts?: CartRepository;
   /** Padrão: FixedClock em 2026-01-01T10:00:00Z. */
   clock?: Clock;
+  /** Imagens de produto (no app real, S3). Padrão: InMemoryStore vazio. */
+  store?: Store;
+  /** Padrão: o PRODUCT_IMAGE_MAX_BYTES da config (5 MiB). */
+  productImageMaxBytes?: number;
 }
 
 /**
@@ -39,8 +45,16 @@ export function makeTestApp({
   repositories = {},
   carts = new InMemoryCartRepository(),
   clock = new FixedClock(),
+  store = new InMemoryStore(),
+  productImageMaxBytes,
 }: TestAppOptions = {}) {
-  const config = loadConfig({ NODE_ENV: "test", LOG_LEVEL: "silent" });
+  const config = loadConfig({
+    NODE_ENV: "test",
+    LOG_LEVEL: "silent",
+    ...(productImageMaxBytes !== undefined && {
+      PRODUCT_IMAGE_MAX_BYTES: String(productImageMaxBytes),
+    }),
+  });
   // A mesma UnitOfWork entrega os repositórios: o que um caso de uso grava numa transação
   // aparece nas leituras das outras rotas.
   // O extrato lê os movimentos gravados por este mesmo repositório de estoque.
@@ -61,6 +75,8 @@ export function makeTestApp({
     orderStatusHistory: new InMemoryOrderStatusHistoryReader(orders),
     unitOfWork,
     idGenerator: new UuidIdGenerator(),
+    store,
+    productImageMaxBytes: config.PRODUCT_IMAGE_MAX_BYTES,
     tokens: new FakeTokenGenerator(),
     hasher: new FakeHasher(),
     clock,

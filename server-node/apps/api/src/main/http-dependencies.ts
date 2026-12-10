@@ -4,6 +4,7 @@ import type { Clock } from "@/application/ports/clock";
 import type { Hasher } from "@/application/ports/hasher";
 import type { IdGenerator } from "@/application/ports/id-generator";
 import type { Logger } from "@/application/ports/logger";
+import type { Store } from "@/application/ports/store";
 import type { RefreshTokenGenerator } from "@/application/ports/refresh-token-generator";
 import type { TokenGenerator } from "@/application/ports/token-generator";
 import type { Repositories, UnitOfWork } from "@/application/ports/unit-of-work";
@@ -31,6 +32,8 @@ import { LoadProductById } from "@/application/use-cases/product/load-product-by
 import { LoadProductBySku } from "@/application/use-cases/product/load-product-by-sku.use-case";
 import { LoadProducts } from "@/application/use-cases/product/load-products.use-case";
 import { UpdateProduct } from "@/application/use-cases/product/update-product.use-case";
+import { UploadImage } from "@/application/use-cases/product/upload-image.use-case";
+import { UploadProductImage } from "@/application/use-cases/product/upload-product-image.use-case";
 import { Login } from "@/application/use-cases/sessions/login.use-case";
 import { Logout } from "@/application/use-cases/sessions/logout.use-case";
 import { RefreshSession } from "@/application/use-cases/sessions/refresh-session.use-case";
@@ -56,6 +59,7 @@ import { CategoryController } from "@/presentation/controllers/category.controll
 import { OrderController } from "@/presentation/controllers/order.controller";
 import { PaymentWebhookController } from "@/presentation/controllers/payment-webhook.controller";
 import { ProductController } from "@/presentation/controllers/product.controller";
+import { ProductImageController } from "@/presentation/controllers/product-image.controller";
 import { SessionController } from "@/presentation/controllers/session.controller";
 import { StockController } from "@/presentation/controllers/stock.controller";
 import { UserController } from "@/presentation/controllers/user.controller";
@@ -71,6 +75,8 @@ export interface HttpDependencies {
   controllers: {
     categories: CategoryController;
     products: ProductController;
+    /** Upload de imagem de produto (`POST /products/:id/image` e `POST /product/images`). */
+    productImages: ProductImageController;
     orders: OrderController;
     stock: StockController;
     carts: CartController;
@@ -92,6 +98,10 @@ export interface HttpDependenciesInput {
   /** Para os casos de uso que gravam mais de um agregado (ex.: produto + saldo de estoque). */
   unitOfWork: UnitOfWork;
   idGenerator: IdGenerator;
+  /** Imagens de produto (S3). */
+  store: Store;
+  /** Tamanho máximo da imagem de produto, conferido em stream. */
+  productImageMaxBytes: number;
   tokens: TokenGenerator;
   hasher: Hasher;
   clock: Clock;
@@ -115,6 +125,8 @@ export function createHttpDependencies({
   orderStatusHistory,
   unitOfWork,
   idGenerator,
+  store,
+  productImageMaxBytes,
   tokens,
   hasher,
   clock,
@@ -167,6 +179,10 @@ export function createHttpDependencies({
         list: new LoadProducts(products, stock),
         findById: new LoadProductById(products, stock),
         findBySku: new LoadProductBySku(products, stock),
+      }),
+      productImages: new ProductImageController({
+        upload: new UploadProductImage(products, store, idGenerator, clock, productImageMaxBytes),
+        uploadStandalone: new UploadImage(store, idGenerator, productImageMaxBytes),
       }),
       orders: new OrderController({
         place: new PlaceOrder({

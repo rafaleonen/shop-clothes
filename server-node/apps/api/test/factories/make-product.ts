@@ -16,6 +16,7 @@ export function makeProduct(
     name: productName("Camiseta Básica"),
     description: "Camiseta de algodão",
     price: money(4990),
+    imageUrl: null,
     active: true,
     createdAt: now,
     updatedAt: now,

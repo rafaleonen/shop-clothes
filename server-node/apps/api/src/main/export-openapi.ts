@@ -22,6 +22,8 @@ import { DrizzleOrderStatusHistoryReader } from "@/infrastructure/persistence/re
 import { DrizzleStockMovementReader } from "@/infrastructure/persistence/repositories/drizzle-stock-movement.reader";
 import { createRedisClient } from "@/infrastructure/redis/redis-client";
 import { RedisCartRepository } from "@/infrastructure/redis/repositories/redis-cart.repository";
+import { createS3Client } from "@/infrastructure/s3/s3-client";
+import { S3Store } from "@/infrastructure/s3/s3-store";
 import { buildApp } from "./app";
 import { PinoLogger } from "@/infrastructure/logging/pino-logger";
 import { createHttpDependencies } from "./http-dependencies";
@@ -34,6 +36,7 @@ async function main() {
   const config = loadConfig({ ...process.env, LOG_LEVEL: "silent" });
   const database = createDatabase({ url: config.POSTGRES_URL });
   const redis = createRedisClient({ url: config.REDIS_URL });
+  const s3 = createS3Client({ region: config.S3_REGION, endpoint: config.S3_ENDPOINT });
 
   const silent = pino({ level: "silent" });
   const app = await buildApp({
@@ -46,6 +49,8 @@ async function main() {
       orderStatusHistory: new DrizzleOrderStatusHistoryReader(database.db),
       unitOfWork: new DrizzleUnitOfWork(database.db),
       idGenerator: new UuidIdGenerator(),
+      store: new S3Store({ client: s3, bucket: config.S3_BUCKET, publicBaseUrl: config.S3_PUBLIC_URL }),
+      productImageMaxBytes: config.PRODUCT_IMAGE_MAX_BYTES,
       tokens: new JoseTokenGenerator(config.JWT_SECRET, config.JWT_ISSUER),
       hasher: new Argon2Hasher(),
       clock: new SystemClock(),
@@ -74,6 +79,7 @@ async function main() {
   } finally {
     await app.close();
     redis.disconnect();
+    s3.destroy();
     await database.close();
   }
 }

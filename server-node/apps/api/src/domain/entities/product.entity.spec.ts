@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeProduct } from "@test/factories/make-product";
-import { money, productName, sku } from "@test/helpers/value-objects";
+import { imageUrl, money, productName, sku } from "@test/helpers/value-objects";
 import { Product, type CreateProductProps } from "./product.entity";
 
 const NOW = new Date("2026-01-01T10:00:00Z");
@@ -29,6 +29,15 @@ describe("Product", () => {
 
     it("nasce ativo", () => {
       expect(Product.create("prod-1", props()).isActive).toBe(true);
+    });
+
+    it("nasce sem imagem quando ela não vem", () => {
+      expect(Product.create("prod-1", props()).imageUrl).toBeNull();
+    });
+
+    it("guarda a imagem recebida", () => {
+      const url = imageUrl("https://cdn.example.com/products/img-1.webp");
+      expect(Product.create("prod-1", { ...props(), imageUrl: url }).imageUrl).toBe(url);
     });
 
     it("remove espaços nas pontas da descrição", () => {
@@ -103,6 +112,32 @@ describe("Product", () => {
       product.rename(productName("Camiseta Premium"), LATER);
       expect(product.name.value).toBe("Camiseta Premium");
       expect(product.updatedAt).toEqual(LATER);
+    });
+  });
+
+  describe("changeImage", () => {
+    const IMG_1 = "https://cdn.example.com/products/img-1.webp";
+    const IMG_2 = "https://cdn.example.com/products/img-2.webp";
+
+    it.each([
+      ["coloca a imagem num produto sem imagem", null, IMG_1],
+      ["troca a imagem", IMG_1, IMG_2],
+      ["remove a imagem (null)", IMG_1, null],
+    ])("%s e atualiza o updatedAt", (_, before, after) => {
+      const product = makeProduct({ imageUrl: before === null ? null : imageUrl(before) });
+      product.changeImage(after === null ? null : imageUrl(after), LATER);
+      expect(product.imageUrl?.value ?? null).toBe(after);
+      expect(product.updatedAt).toEqual(LATER);
+    });
+
+    it.each([
+      ["a mesma URL", IMG_1],
+      ["null num produto sem imagem", null],
+    ])("é idempotente: %s não muda nada, nem o updatedAt", (_, url) => {
+      const product = makeProduct({ imageUrl: url === null ? null : imageUrl(url) });
+      product.changeImage(url === null ? null : imageUrl(url), LATER);
+      expect(product.imageUrl?.value ?? null).toBe(url);
+      expect(product.updatedAt).toEqual(NOW);
     });
   });
 

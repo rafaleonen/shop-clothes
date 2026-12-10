@@ -6,7 +6,7 @@ import { makeCategory } from "@test/factories/make-category";
 import { makeProduct } from "@test/factories/make-product";
 import { FixedClock } from "@test/fakes/fixed-clock";
 import { expectLeft, expectRight } from "@test/helpers/either";
-import { slug } from "@test/helpers/value-objects";
+import { imageUrl, slug } from "@test/helpers/value-objects";
 import { InMemoryCategoryRepository } from "@test/repositories/in-memory-category.repository";
 import { InMemoryProductRepository } from "@test/repositories/in-memory-product.repository";
 import { UpdateProduct } from "./update-product.use-case";
@@ -67,6 +67,46 @@ describe("UpdateProduct", () => {
     expect((await stored())?.isActive).toBe(true);
   });
 
+  describe("imageUrl", () => {
+    const IMG_1 = "http://localhost:4566/shop-products/products/img-1.webp";
+    const IMG_2 = "http://localhost:4566/shop-products/products/img-2.webp";
+
+    it("coloca a imagem num produto sem imagem", async () => {
+      expectRight(await sut.execute({ productId: "product-1", imageUrl: IMG_1 }));
+
+      const product = await stored();
+      expect(product?.imageUrl?.value).toBe(IMG_1);
+      expect(product?.updatedAt).toEqual(NOW);
+    });
+
+    it("troca a imagem; null remove", async () => {
+      products = new InMemoryProductRepository([makeProduct({ imageUrl: imageUrl(IMG_1) })]);
+      sut = new UpdateProduct(products, new InMemoryCategoryRepository(), new FixedClock(NOW));
+
+      expectRight(await sut.execute({ productId: "product-1", imageUrl: IMG_2 }));
+      expect((await stored())?.imageUrl?.value).toBe(IMG_2);
+
+      expectRight(await sut.execute({ productId: "product-1", imageUrl: null }));
+      expect((await stored())?.imageUrl).toBeNull();
+    });
+
+    it("ausente não mexe na imagem", async () => {
+      products = new InMemoryProductRepository([makeProduct({ imageUrl: imageUrl(IMG_1) })]);
+      sut = new UpdateProduct(products, new InMemoryCategoryRepository(), new FixedClock(NOW));
+
+      expectRight(await sut.execute({ productId: "product-1", priceCents: 3990 }));
+      expect((await stored())?.imageUrl?.value).toBe(IMG_1);
+    });
+
+    it("a mesma URL não muda o updatedAt", async () => {
+      products = new InMemoryProductRepository([makeProduct({ imageUrl: imageUrl(IMG_1) })]);
+      sut = new UpdateProduct(products, new InMemoryCategoryRepository(), new FixedClock(NOW));
+
+      expectRight(await sut.execute({ productId: "product-1", imageUrl: IMG_1 }));
+      expect((await stored())?.updatedAt).toEqual(CREATED);
+    });
+  });
+
   it("categoria inexistente → CategoryNotFoundError, sem gravar nada", async () => {
     const error = expectLeft(
       await sut.execute({ productId: "product-1", name: "Outro", categoryId: "missing" }),
@@ -79,6 +119,8 @@ describe("UpdateProduct", () => {
   it.each([
     [{ name: "" }, "ProductName"],
     [{ priceCents: -10 }, "Money"],
+    [{ imageUrl: "ftp://cdn.example.com/a.webp" }, "ImageUrl"],
+    [{ name: "Outro", imageUrl: "não é url" }, "ImageUrl"],
   ])("entrada inválida %o → InvalidValueError(%s), sem gravar", async (override, field) => {
     const error = expectLeft(await sut.execute({ productId: "product-1", ...override }));
 

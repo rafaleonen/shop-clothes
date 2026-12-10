@@ -10,6 +10,7 @@ import {
   SkuAlreadyInUseError,
 } from "@/domain/errors/product.errors";
 import type { InvalidValueError } from "@/domain/errors/shared.errors";
+import { ImageUrl } from "@/domain/value-objects/image-url.vo";
 import { Money } from "@/domain/value-objects/money.vo";
 import { ProductName } from "@/domain/value-objects/product-name.vo";
 import { Sku } from "@/domain/value-objects/sku.vo";
@@ -23,6 +24,11 @@ export interface CreateProductInput {
   description?: string;
   /** Inteiro, em centavos. */
   priceCents: number;
+  /**
+   * URL http(s) de uma imagem já hospedada. Opcional: sem ela o produto nasce sem imagem, e o
+   * arquivo pode ser enviado depois (`UploadProductImage`).
+   */
+  imageUrl?: string;
 }
 
 export type CreateProductError =
@@ -53,6 +59,9 @@ export class CreateProduct {
     if (props.isLeft()) return left(props.value);
     const { sku, name, price } = props.value;
 
+    const imageUrl = input.imageUrl === undefined ? right(null) : ImageUrl.of(input.imageUrl);
+    if (imageUrl.isLeft()) return left(imageUrl.value);
+
     return this.unitOfWork.run(
       async ({ categories, products, stock }): Promise<Either<CreateProductError, Product>> => {
         if (!(await categories.findById(input.categoryId))) {
@@ -69,6 +78,7 @@ export class CreateProduct {
           name,
           description: input.description ?? "",
           price,
+          imageUrl: imageUrl.value,
           now: this.clock.now(),
         });
         const created = await products.create(product);

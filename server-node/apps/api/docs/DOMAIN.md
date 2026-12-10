@@ -15,7 +15,7 @@ src/core/                      # shared kernel: não importa nada do projeto
 
 src/domain/
 ├── value-objects/  *.vo.ts           # Money, Quantity, StockLevel, Sku, Slug, Email, Phone, CardLast4,
-│                                     # ProductName, PersonName, CategoryName, Password, OrderLines, CartLine, CartLines
+│                                     # ProductName, PersonName, CategoryName, Password, ImageUrl, OrderLines, CartLine, CartLines
 ├── entities/       *.entity.ts       # Order, OrderItem, Product, StockItem, User, Category, Cart, RefreshToken
 ├── enums/          *.enums.ts        # status e tipos + máquina de estados (TRANSITIONS, canTransition)
 ├── errors/         *.errors.ts       # erros de domínio por assunto (order, stock, product, cart, category, ...)

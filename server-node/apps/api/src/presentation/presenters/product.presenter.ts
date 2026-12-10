@@ -15,6 +15,7 @@ export const ProductPresenter = {
       name: product.name.value,
       description: product.description,
       priceCents: product.price.cents,
+      imageUrl: product.imageUrl?.value ?? null,
       active: product.isActive,
       createdAt: product.createdAt.toISOString(),
       updatedAt: product.updatedAt.toISOString(),

@@ -9,6 +9,8 @@ import { UuidIdGenerator } from "@/infrastructure/crypto/uuid-id-generator";
 import { DrizzleOrderStatusHistoryReader } from "@/infrastructure/persistence/repositories/drizzle-order-status-history.reader";
 import { DrizzleStockMovementReader } from "@/infrastructure/persistence/repositories/drizzle-stock-movement.reader";
 import { RedisCartRepository } from "@/infrastructure/redis/repositories/redis-cart.repository";
+import { createS3Client } from "@/infrastructure/s3/s3-client";
+import { S3Store } from "@/infrastructure/s3/s3-store";
 import { createHttpDependencies, type HttpDependencies } from "./http-dependencies";
 import { createSharedResources } from "./shared-resources";
 
@@ -25,7 +27,7 @@ export interface Container {
   unitOfWork: UnitOfWork;
   /** Controllers e hooks de autenticação, para o buildApp registrar as rotas. */
   http: HttpDependencies;
-  /** Fecha as conexões (Postgres, Redis). Chame depois de fechar o Fastify. */
+  /** Fecha as conexões (Postgres, Redis, S3). Chame depois de fechar o Fastify. */
   close(): Promise<void>;
 }
 
@@ -42,6 +44,16 @@ export async function createContainer(config: Config): Promise<Container> {
   const shared = await createSharedResources(config, "api");
   const { pino, logger, clock, db, redis, repositories, unitOfWork } = shared;
 
+  // O cliente do S3 não abre conexão no boot: a primeira é no primeiro upload.
+  const s3 = createS3Client({
+    region: config.S3_REGION,
+    endpoint: config.S3_ENDPOINT,
+    credentials: {
+      accessKeyId: config.S3_ACCESS_KEY_ID,
+      secretAccessKey: config.S3_SECRET_ACCESS_KEY,
+    },
+  });
+
   const http = createHttpDependencies({
     repositories,
     carts: new RedisCartRepository(redis, config.CART_TTL_SECONDS),
@@ -49,6 +61,8 @@ export async function createContainer(config: Config): Promise<Container> {
     orderStatusHistory: new DrizzleOrderStatusHistoryReader(db),
     unitOfWork,
     idGenerator: new UuidIdGenerator(),
+    store: new S3Store({ client: s3, bucket: config.S3_BUCKET, publicBaseUrl: config.S3_PUBLIC_URL }),
+    productImageMaxBytes: config.PRODUCT_IMAGE_MAX_BYTES,
     tokens: new JoseTokenGenerator(config.JWT_SECRET, config.JWT_ISSUER),
     hasher: new Argon2Hasher(),
     clock,
@@ -58,5 +72,10 @@ export async function createContainer(config: Config): Promise<Container> {
     secureCookies: config.NODE_ENV === "production",
   });
 
-  return { config, pino, logger, repositories, unitOfWork, http, close: () => shared.close() };
+  const close = async () => {
+    s3.destroy();
+    await shared.close();
+  };
+
+  return { config, pino, logger, repositories, unitOfWork, http, close };
 }

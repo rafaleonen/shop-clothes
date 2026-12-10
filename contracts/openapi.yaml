@@ -772,6 +772,10 @@ paths:
                           type: integer
                           minimum: -9007199254740991
                           maximum: 9007199254740991
+                        imageUrl:
+                          type:
+                            - string
+                            - "null"
                         active:
                           type: boolean
                         createdAt:
@@ -793,6 +797,7 @@ paths:
                         - name
                         - description
                         - priceCents
+                        - imageUrl
                         - active
                         - createdAt
                         - updatedAt
@@ -869,6 +874,10 @@ paths:
                 priceCents:
                   type: number
                   description: Inteiro, em centavos.
+                imageUrl:
+                  description: URL http(s) de uma imagem já hospedada. Sem ela, o produto nasce
+                    sem imagem.
+                  type: string
               required:
                 - categoryId
                 - sku
@@ -902,6 +911,10 @@ paths:
                     type: integer
                     minimum: -9007199254740991
                     maximum: 9007199254740991
+                  imageUrl:
+                    type:
+                      - string
+                      - "null"
                   active:
                     type: boolean
                   createdAt:
@@ -919,6 +932,7 @@ paths:
                   - name
                   - description
                   - priceCents
+                  - imageUrl
                   - active
                   - createdAt
                   - updatedAt
@@ -1065,6 +1079,10 @@ paths:
                     type: integer
                     minimum: -9007199254740991
                     maximum: 9007199254740991
+                  imageUrl:
+                    type:
+                      - string
+                      - "null"
                   active:
                     type: boolean
                   createdAt:
@@ -1086,6 +1104,7 @@ paths:
                   - name
                   - description
                   - priceCents
+                  - imageUrl
                   - active
                   - createdAt
                   - updatedAt
@@ -1164,6 +1183,12 @@ paths:
                 active:
                   description: false tira de venda (não há delete).
                   type: boolean
+                imageUrl:
+                  description: "URL http(s) de uma imagem já hospedada; null remove. Para enviar o
+                    arquivo: POST /products/{id}/image."
+                  type:
+                    - string
+                    - "null"
       parameters:
         - schema:
             type: string
@@ -1199,6 +1224,10 @@ paths:
                     type: integer
                     minimum: -9007199254740991
                     maximum: 9007199254740991
+                  imageUrl:
+                    type:
+                      - string
+                      - "null"
                   active:
                     type: boolean
                   createdAt:
@@ -1216,6 +1245,7 @@ paths:
                   - name
                   - description
                   - priceCents
+                  - imageUrl
                   - active
                   - createdAt
                   - updatedAt
@@ -1341,6 +1371,10 @@ paths:
                     type: integer
                     minimum: -9007199254740991
                     maximum: 9007199254740991
+                  imageUrl:
+                    type:
+                      - string
+                      - "null"
                   active:
                     type: boolean
                   createdAt:
@@ -1362,6 +1396,7 @@ paths:
                   - name
                   - description
                   - priceCents
+                  - imageUrl
                   - active
                   - createdAt
                   - updatedAt
@@ -1384,6 +1419,289 @@ paths:
                   - code
                   - message
                 additionalProperties: false
+  /product/images:
+    post:
+      summary: Envia uma imagem de produto antes do cadastro (multipart, campo `file`)
+        (admin)
+      tags:
+        - products
+      description: "Sobe o arquivo (webp, png ou jpeg) em stream para o storage e
+        devolve a `url`, para enviar no `imageUrl` do `POST /products`. Não liga
+        a imagem a nenhum produto: uma imagem nunca usada fica no storage."
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: "A imagem: webp, png ou jpeg, até 5 MiB (PRODUCT_IMAGE_MAX_BYTES)."
+      security:
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  key:
+                    type: string
+                    description: Caminho do objeto no bucket (products/<uuid>.<ext>).
+                  url:
+                    type: string
+                    description: "URL pública: envie no imageUrl do POST /products ou do PATCH
+                      /products/{id}."
+                required:
+                  - key
+                  - url
+                additionalProperties: false
+        "400":
+          description: Sem arquivo no campo `file`
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - VALIDATION_ERROR
+                  message:
+                    type: string
+                  location:
+                    type: string
+                  issues:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field:
+                          type: string
+                        message:
+                          type: string
+                      required:
+                        - field
+                        - message
+                      additionalProperties: false
+                required:
+                  - code
+                  - message
+                  - issues
+                additionalProperties: false
+                description: Sem arquivo no campo `file`
+        "401":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  field:
+                    type: string
+                required:
+                  - code
+                  - message
+                additionalProperties: false
+        "422":
+          description: Tipo não aceito, imagem vazia ou acima do limite
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  field:
+                    type: string
+                required:
+                  - code
+                  - message
+                additionalProperties: false
+                description: Tipo não aceito, imagem vazia ou acima do limite
+  /products/{id}/image:
+    post:
+      summary: "Envia a imagem do produto (multipart, campo `file`: webp, png ou jpeg)
+        (admin)"
+      tags:
+        - products
+      description: "Substitui a imagem atual: o arquivo vai em stream para o storage e
+        o produto passa a apontar para a URL nova. A imagem anterior não é
+        apagada do storage."
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: "A imagem: webp, png ou jpeg, até 5 MiB (PRODUCT_IMAGE_MAX_BYTES)."
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+            pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+          in: path
+          name: id
+          required: true
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                    pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+                  categoryId:
+                    type: string
+                    format: uuid
+                    pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+                  sku:
+                    type: string
+                  name:
+                    type: string
+                  description:
+                    type: string
+                  priceCents:
+                    type: integer
+                    minimum: -9007199254740991
+                    maximum: 9007199254740991
+                  imageUrl:
+                    type:
+                      - string
+                      - "null"
+                  active:
+                    type: boolean
+                  createdAt:
+                    type: string
+                    format: date-time
+                    pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+                  updatedAt:
+                    type: string
+                    format: date-time
+                    pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+                required:
+                  - id
+                  - categoryId
+                  - sku
+                  - name
+                  - description
+                  - priceCents
+                  - imageUrl
+                  - active
+                  - createdAt
+                  - updatedAt
+                additionalProperties: false
+        "400":
+          description: Sem arquivo no campo `file`
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - VALIDATION_ERROR
+                  message:
+                    type: string
+                  location:
+                    type: string
+                  issues:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field:
+                          type: string
+                        message:
+                          type: string
+                      required:
+                        - field
+                        - message
+                      additionalProperties: false
+                required:
+                  - code
+                  - message
+                  - issues
+                additionalProperties: false
+                description: Sem arquivo no campo `file`
+        "401":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  field:
+                    type: string
+                required:
+                  - code
+                  - message
+                additionalProperties: false
+        "404":
+          description: Produto não encontrado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  field:
+                    type: string
+                required:
+                  - code
+                  - message
+                additionalProperties: false
+                description: Produto não encontrado
+        "422":
+          description: Tipo não aceito, imagem vazia ou acima do limite
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  field:
+                    type: string
+                required:
+                  - code
+                  - message
+                additionalProperties: false
+                description: Tipo não aceito, imagem vazia ou acima do limite
   /stock:
     get:
       summary: Saldos de vários produtos, na ordem pedida (admin)

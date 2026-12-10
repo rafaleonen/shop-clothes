@@ -1,5 +1,6 @@
 import { CardLast4 } from "@/domain/value-objects/card-last4.vo";
 import { CategoryName } from "@/domain/value-objects/category-name.vo";
+import { ImageUrl } from "@/domain/value-objects/image-url.vo";
 import { Email } from "@/domain/value-objects/email.vo";
 import { Money } from "@/domain/value-objects/money.vo";
 import { PersonName } from "@/domain/value-objects/person-name.vo";
@@ -23,3 +24,4 @@ export const phone = (raw: string) => expectRight(Phone.create(raw));
 export const stockLevel = (value: number) => expectRight(StockLevel.of(value));
 export const categoryName = (raw: string) => expectRight(CategoryName.of(raw));
 export const slug = (raw: string) => expectRight(Slug.of(raw));
+export const imageUrl = (raw: string) => expectRight(ImageUrl.of(raw));

@@ -57,6 +57,18 @@ const router = createBrowserRouter([
         }),
       },
       {
+        path: "products",
+        lazy: async () => ({
+          Component: (await import("./pages/admin-products")).AdminProductsPage,
+        }),
+      },
+      {
+        path: "stock",
+        lazy: async () => ({
+          Component: (await import("./pages/admin-stock")).AdminStockPage,
+        }),
+      },
+      {
         path: "customers",
         lazy: async () => ({
           Component: (await import("./pages/admin-customers"))

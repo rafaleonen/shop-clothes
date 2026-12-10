@@ -55,10 +55,11 @@ export class ProductController {
   }
 
   async create(body: CreateProductBody, reply: FastifyReply) {
-    const { description, ...rest } = body;
+    const { description, imageUrl, ...rest } = body;
     const result = await this.useCases.create.execute({
       ...rest,
       ...(description !== undefined && { description }),
+      ...(imageUrl !== undefined && { imageUrl }),
     });
     if (result.isLeft()) return handleDomainError(result.value, reply);
 
@@ -66,7 +67,7 @@ export class ProductController {
   }
 
   async update({ id }: ProductIdParams, body: UpdateProductBody, reply: FastifyReply) {
-    const { name, description, priceCents, categoryId, active } = body;
+    const { name, description, priceCents, categoryId, active, imageUrl } = body;
     const result = await this.useCases.update.execute({
       productId: id,
       ...(name !== undefined && { name }),
@@ -74,6 +75,7 @@ export class ProductController {
       ...(priceCents !== undefined && { priceCents }),
       ...(categoryId !== undefined && { categoryId }),
       ...(active !== undefined && { active }),
+      ...(imageUrl !== undefined && { imageUrl }),
     });
     if (result.isLeft()) return handleDomainError(result.value, reply);
 

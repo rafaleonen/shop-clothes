@@ -14,6 +14,8 @@ export const productSchema = z.object({
   description: z.string(),
   /** Preço atual em centavos (inteiro). */
   priceCents: z.number().int(),
+  /** URL pública da imagem; `null` = produto sem imagem. */
+  imageUrl: z.string().nullable(),
   active: z.boolean(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
@@ -43,6 +45,10 @@ export const createProductBodySchema = z.object({
   name: z.string(),
   description: z.string().optional(),
   priceCents: z.number().describe("Inteiro, em centavos."),
+  imageUrl: z
+    .string()
+    .optional()
+    .describe("URL http(s) de uma imagem já hospedada. Sem ela, o produto nasce sem imagem."),
 });
 
 export const updateProductBodySchema = z.object({
@@ -51,6 +57,17 @@ export const updateProductBodySchema = z.object({
   priceCents: z.number().optional(),
   categoryId: z.uuid().optional(),
   active: z.boolean().optional().describe("false tira de venda (não há delete)."),
+  imageUrl: z
+    .string()
+    .nullable()
+    .optional()
+    .describe("URL http(s) de uma imagem já hospedada; null remove. Para enviar o arquivo: POST /products/{id}/image."),
+});
+
+/** Imagem enviada antes do cadastro (`POST /product/images`): a `url` vai no `imageUrl`. */
+export const uploadedImageSchema = z.object({
+  key: z.string().describe("Caminho do objeto no bucket (products/<uuid>.<ext>)."),
+  url: z.string().describe("URL pública: envie no imageUrl do POST /products ou do PATCH /products/{id}."),
 });
 
 export type ProductResponse = z.infer<typeof productSchema>;

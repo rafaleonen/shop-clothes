@@ -8,10 +8,13 @@
     --color-fg: #f4f4f5;
     --color-text-secondary: #b4b4be;
     --color-muted: #8b8b96;
+    --color-placeholder: #5a5a66;
+    --color-surface-raised: #16161d;
 
     /* Destaque */
     --color-accent: #a855f7;
     --color-accent-12: #a855f71f;
+    --color-accent-soft: #c084fc;
     --color-pink: #ec4899;
     --color-cyan: #06b6d4;
     --color-disabled-text: #4a4a55;
@@ -24,7 +27,7 @@
     --color-enviado: #c084fc;
     --color-entregue: #4ade80;
     --color-positivo-kpi: #22c55e;
-  --color-danger: #f43f5e;
+    --color-danger: #f43f5e;
 
     /* Famílias */
     --font-display: "Space Grotesk", sans-serif;

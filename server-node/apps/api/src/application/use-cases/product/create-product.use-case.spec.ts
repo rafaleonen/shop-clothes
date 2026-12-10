@@ -60,6 +60,19 @@ describe("CreateProduct", () => {
     expect(expectRight(await sut.execute(withoutDescription)).description).toBe("");
   });
 
+  it("nasce sem imagem quando imageUrl não vem", async () => {
+    expectRight(await sut.execute(input()));
+
+    expect((await products.findById("product-new"))?.imageUrl).toBeNull();
+  });
+
+  it("grava a imagem recebida (sem espaços nas pontas)", async () => {
+    const url = "http://localhost:4566/shop-products/products/img-1.webp";
+    expectRight(await sut.execute(input({ imageUrl: `  ${url} ` })));
+
+    expect((await products.findById("product-new"))?.imageUrl?.value).toBe(url);
+  });
+
   it("preço zero é aceito (brinde)", async () => {
     expectRight(await sut.execute(input({ priceCents: 0 })));
   });
@@ -85,6 +98,8 @@ describe("CreateProduct", () => {
     [{ name: "  " }, "ProductName"],
     [{ priceCents: -1 }, "Money"],
     [{ priceCents: 10.5 }, "Money"],
+    [{ imageUrl: "ftp://cdn.example.com/a.webp" }, "ImageUrl"],
+    [{ imageUrl: "products/a.webp" }, "ImageUrl"],
   ])("entrada inválida %o → InvalidValueError(%s), sem abrir transação", async (override, field) => {
     const error = expectLeft(await sut.execute(input(override)));
 

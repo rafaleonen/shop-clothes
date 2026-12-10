@@ -7,6 +7,7 @@ import { expectLeft, expectRight } from "@test/helpers/either";
 import { startTestDatabase, type TestDatabase } from "@test/helpers/postgres";
 import {
   categoryName,
+  imageUrl,
   money,
   productName,
   sku,
@@ -98,6 +99,15 @@ describe("DrizzleProductRepository", () => {
       expect((await repository.findById(SHIRT_ID))?.price.cents).toBe(
         3_000_000_000,
       );
+    });
+
+    it("grava e lê a imagem; sem imagem volta null", async () => {
+      const url = "http://localhost:4566/shop-products/products/img-1.webp";
+      expectRight(await repository.create(shirt({ imageUrl: imageUrl(url) })));
+      expectRight(await repository.create(pants()));
+
+      expect((await repository.findById(SHIRT_ID))?.imageUrl?.value).toBe(url);
+      expect((await repository.findById(PANTS_ID))?.imageUrl).toBeNull();
     });
 
     it("devolve null quando o produto não existe", async () => {
@@ -255,6 +265,21 @@ describe("DrizzleProductRepository", () => {
   });
 
   describe("update", () => {
+    it.each([
+      ["troca a imagem", "https://cdn.example.com/img-2.webp"],
+      ["remove a imagem", null],
+    ])("%s", async (_, after) => {
+      expectRight(
+        await repository.create(shirt({ imageUrl: imageUrl("https://cdn.example.com/img-1.webp") })),
+      );
+
+      expectRight(
+        await repository.update(shirt({ imageUrl: after === null ? null : imageUrl(after) })),
+      );
+
+      expect((await repository.findById(SHIRT_ID))?.imageUrl?.value ?? null).toBe(after);
+    });
+
     it("grava as alterações e mantém o createdAt original", async () => {
       expectRight(await repository.create(shirt()));
 
