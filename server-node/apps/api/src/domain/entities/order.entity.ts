@@ -40,6 +40,18 @@ export interface OrderProps {
   version: number; // lock otimista: lido e incrementado pelo repositório
 }
 
+/**
+ * Uma linha do histórico de status (tabela `order_status_history`). Registro do agregado, não
+ * entidade: nasce numa transição e nunca muda (só cresce, como os movimentos do estoque).
+ */
+export interface OrderStatusChange {
+  readonly status: OrderStatus;
+  /** Motivo, nas falhas (pagamento recusado, entrega que não aconteceu); `null` nas demais. */
+  readonly reason: string | null;
+  /** Hora do fato: o mesmo `now` que a transição recebeu. */
+  readonly occurredAt: Date;
+}
+
 export interface PlaceOrderProps {
   userId: string;
   cardLast4: CardLast4;
@@ -48,6 +60,13 @@ export interface PlaceOrderProps {
 }
 
 export class Order extends AggregateRoot<OrderProps> {
+  /**
+   * Mudanças de status ainda não gravadas. O agregado não carrega o histórico do banco (só
+   * acumula as novas): quem grava é o repositório, no create/update; quem lê é o
+   * OrderStatusHistoryReader.
+   */
+  private statusChanges: OrderStatusChange[] = [];
+
   private constructor(id: string, props: OrderProps) {
     super(id, props);
   }
@@ -72,6 +91,7 @@ export class Order extends AggregateRoot<OrderProps> {
       version: 0,
     });
 
+    order.recordStatusChange(OrderStatusEnum.Pending, props.now);
     order.addEvent(
       new OrderCreated(order.id, props.now, {
         userId: order.userId,
@@ -174,7 +194,7 @@ export class Order extends AggregateRoot<OrderProps> {
     );
     if (reference.isLeft()) return left(reference.value);
 
-    const transition = this.transitionTo(OrderStatusEnum.Paid);
+    const transition = this.transitionTo(OrderStatusEnum.Paid, now);
     if (transition.isLeft()) return transition;
 
     this.props.paymentReference = reference.value;
@@ -200,7 +220,7 @@ export class Order extends AggregateRoot<OrderProps> {
     const trimmed = Order.requireText(reason, "Order.failureReason");
     if (trimmed.isLeft()) return left(trimmed.value);
 
-    const transition = this.transitionTo(OrderStatusEnum.PaymentFailed);
+    const transition = this.transitionTo(OrderStatusEnum.PaymentFailed, now, trimmed.value);
     if (transition.isLeft()) return transition;
 
     this.props.failureReason = trimmed.value;
@@ -215,7 +235,7 @@ export class Order extends AggregateRoot<OrderProps> {
   }
 
   ship(now: Date): Either<InvalidOrderTransitionError, void> {
-    const transition = this.transitionTo(OrderStatusEnum.Shipped);
+    const transition = this.transitionTo(OrderStatusEnum.Shipped, now);
     if (transition.isLeft()) return transition;
 
     this.props.shippedAt = now;
@@ -229,7 +249,7 @@ export class Order extends AggregateRoot<OrderProps> {
   }
 
   deliver(now: Date): Either<InvalidOrderTransitionError, void> {
-    const transition = this.transitionTo(OrderStatusEnum.Delivered);
+    const transition = this.transitionTo(OrderStatusEnum.Delivered, now);
     if (transition.isLeft()) return transition;
 
     this.props.deliveredAt = now;
@@ -247,7 +267,7 @@ export class Order extends AggregateRoot<OrderProps> {
     const trimmed = Order.requireText(reason, "Order.failureReason");
     if (trimmed.isLeft()) return left(trimmed.value);
 
-    const transition = this.transitionTo(OrderStatusEnum.DeliveryFailed);
+    const transition = this.transitionTo(OrderStatusEnum.DeliveryFailed, now, trimmed.value);
     if (transition.isLeft()) return transition;
 
     this.props.failureReason = trimmed.value;
@@ -272,7 +292,7 @@ export class Order extends AggregateRoot<OrderProps> {
     );
     if (reference.isLeft()) return left(reference.value);
 
-    const transition = this.transitionTo(OrderStatusEnum.Refunded);
+    const transition = this.transitionTo(OrderStatusEnum.Refunded, now);
     if (transition.isLeft()) return transition;
 
     this.props.refundReference = reference.value;
@@ -284,6 +304,13 @@ export class Order extends AggregateRoot<OrderProps> {
       }),
     );
     return right(undefined);
+  }
+
+  /** Devolve e limpa as mudanças de status pendentes (o repositório grava no create/update). */
+  pullStatusChanges(): OrderStatusChange[] {
+    const pending = this.statusChanges;
+    this.statusChanges = [];
+    return pending;
   }
 
   /** Texto obrigatório vindo de outro sistema (gateway, delivery): sem espaços nas pontas e não vazio. */
@@ -298,14 +325,22 @@ export class Order extends AggregateRoot<OrderProps> {
     return right(trimmed);
   }
 
+  /** Muda o status e registra no histórico. Chamado depois de validar o resto da transição. */
   private transitionTo(
     next: OrderStatus,
+    now: Date,
+    reason: string | null = null,
   ): Either<InvalidOrderTransitionError, void> {
     if (!canTransition(this.props.status, next)) {
       return left(new InvalidOrderTransitionError(this.props.status, next));
     }
 
     this.props.status = next;
+    this.recordStatusChange(next, now, reason);
     return right(undefined);
+  }
+
+  private recordStatusChange(status: OrderStatus, occurredAt: Date, reason: string | null = null): void {
+    this.statusChanges.push({ status, reason, occurredAt });
   }
 }

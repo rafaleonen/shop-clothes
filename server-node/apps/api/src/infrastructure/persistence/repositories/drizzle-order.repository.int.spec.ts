@@ -22,6 +22,7 @@ import {
 import { orders } from "../drizzle/schema";
 import { DrizzleCategoryRepository } from "./drizzle-category.repository";
 import { DrizzleOrderRepository } from "./drizzle-order.repository";
+import { DrizzleOrderStatusHistoryReader } from "./drizzle-order-status-history.reader";
 import { DrizzleProductRepository } from "./drizzle-product.repository";
 import { DrizzleUserRepository } from "./drizzle-user.repository";
 
@@ -428,6 +429,65 @@ describe("DrizzleOrderRepository", () => {
 
       expect(error).toBeInstanceOf(OrderVersionConflictError);
       expect(await repository.findById(MISSING_ID)).toBeNull();
+    });
+  });
+
+  describe("histórico de status (order_status_history)", () => {
+    const history = () =>
+      new DrizzleOrderStatusHistoryReader(database.db)
+        .findByOrder(ORDER_ID)
+        .then((rows) => rows.map(({ status, reason, occurredAt }) => ({ status, reason, occurredAt })));
+
+    it("create grava o PENDING com a hora do checkout", async () => {
+      await repository.create(placeOrder());
+
+      expect(await history()).toEqual([
+        { status: OrderStatusEnum.Pending, reason: null, occurredAt: PLACED_AT },
+      ]);
+    });
+
+    it("update grava cada transição com a hora do fato e o motivo das falhas", async () => {
+      await repository.create(placeOrder());
+      for (const step of [
+        (o: Order) => o.markPaid("pay-123", T1),
+        (o: Order) => o.ship(T2),
+        (o: Order) => o.markDeliveryFailed("endereço não encontrado", T3),
+      ]) {
+        const order = await load();
+        expectRight(step(order));
+        expectRight(await repository.update(order));
+      }
+
+      expect(await history()).toEqual([
+        { status: OrderStatusEnum.Pending, reason: null, occurredAt: PLACED_AT },
+        { status: OrderStatusEnum.Paid, reason: null, occurredAt: T1 },
+        { status: OrderStatusEnum.Shipped, reason: null, occurredAt: T2 },
+        { status: OrderStatusEnum.DeliveryFailed, reason: "endereço não encontrado", occurredAt: T3 },
+      ]);
+    });
+
+    it("conflito de version não grava a linha do histórico (mesma transação do status)", async () => {
+      await repository.create(placeOrder());
+      const first = await load();
+      const second = await load();
+      expectRight(first.markPaid("pay-1", T1));
+      expectRight(await repository.update(first));
+
+      expectRight(second.markPaymentFailed("recusado", T2));
+      expectLeft(await repository.update(second));
+
+      expect((await history()).map((change) => change.status)).toEqual([
+        OrderStatusEnum.Pending,
+        OrderStatusEnum.Paid,
+      ]);
+    });
+
+    it("update sem transição (nada pendente) não grava histórico", async () => {
+      await repository.create(placeOrder());
+
+      expectRight(await repository.update(await load()));
+
+      expect(await history()).toHaveLength(1);
     });
   });
 });

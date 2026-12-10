@@ -40,14 +40,14 @@ shop-clothes/
 ├── load/                       # scripts k6
 ├── web/                        # Vite + TypeScript, cliente gerado do openapi.yaml
 ├── server-node/                # pnpm workspaces
-│   ├── apps/{api,workers,payment,delivery,notifications}
+│   ├── apps/{api,payment,delivery,notifications}   # api inclui o worker (src/main/worker)
 │   │   └── api/src/{core,domain,application,infrastructure,presentation,main}
 │   └── packages/{db,messaging,config,contracts}
 ├── server-python/              # uv workspaces
-│   ├── apps/{api,payment,workers,delivery,notifications}
+│   ├── apps/{api,payment,delivery,notifications}   # api inclui o worker
 │   └── packages/common
 ├── server-go/                  # um único go.mod
-│   ├── cmd/{api,payment,workers,delivery,notifications}/main.go
+│   ├── cmd/{api,worker,payment,delivery,notifications}/main.go
 │   ├── internal/{db,messaging,orders,config}
 │   └── sqlc.yaml
 └── Makefile                    # up-go / up-node / up-python / e2e / check
@@ -55,17 +55,16 @@ shop-clothes/
 
 Cada app tem seu próprio `AGENTS.md` (ex.: `server-node/apps/api/AGENTS.md`) com arquitetura, regras e comandos específicos; ele vale junto com este arquivo.
 
-Os três compose usam os mesmos nomes de serviço (`api`, `payment`, `workers`...). Com o mesmo `-p shop-clothes`, o volume do Postgres é reaproveitado. Rodar `down --remove-orphans` antes de trocar de stack.
+Os três compose usam os mesmos nomes de serviço (`api`, `worker`, `payment`, `delivery`...). Com o mesmo `-p shop-clothes`, o volume do Postgres é reaproveitado. Rodar `down --remove-orphans` antes de trocar de stack.
 
 ## Serviços
 
 | Serviço       | Papel                                                                                                                                 |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | api           | Dona do Postgres. Catálogo, carrinho (Redis), checkout, pedidos, SSE de status                                                        |
-| api (worker)  | Mesma imagem da api, outro comando: relay do outbox, consumers internos da api (best-sellers, liberação de estoque) e retenção. Não é o `workers` abaixo |
-| workers       | Consome `order.created`, chama o payment via HTTP com idempotency key, atualiza status, publica `order.paid` / `order.payment_failed` |
-| payment       | Simula gateway de pagamento, com taxa de falha e latência configuráveis                                                               |
-| delivery      | Consome `order.paid`, espera alguns minutos (fila com TTL + dead-letter exchange) e publica `order.shipped` / `order.delivered`       |
+| worker        | Mesma imagem da api, outro comando. Relay do outbox, retenção e os consumers: consome `order.created`, chama o payment via HTTP com idempotency key e aplica `PAID` / `PAYMENT_FAILED`; consome `delivery.*` e aplica envio, entrega ou falha; no `order.delivery_failed`, estorna e aplica `REFUNDED`; best-sellers e liberação de estoque |
+| payment       | Simula gateway de pagamento, com taxa de falha e latência configuráveis. Assíncrono: aceita com 202 (`PENDING`) e avisa o resultado por webhook (`POST` em `WEBHOOK_URL`, com retry). _(A rota de webhook da api e a adaptação do worker ainda não existem.)_ |
+| delivery      | Consome `order.paid`, espera alguns minutos (fila com TTL + dead-letter exchange) e publica `delivery.shipped` / `delivery.delivered` (ou `delivery.failed`) |
 | notifications | Escuta `order.*` e notifica por email (Mailpit) e push no celular (ntfy) através de uma interface `Notifier`                          |
 
 ## Bibliotecas por stack
@@ -83,7 +82,7 @@ Os três compose usam os mesmos nomes de serviço (`api`, `payment`, `workers`..
 
 | Agregado     | Tabelas                    | Notas                                                                                                                                                                                                        |
 | ------------ | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Order        | `orders`, `order_items`    | `OrderItem` é entidade interna. Itens guardam snapshot (`unit_price_cents`, `product_name`, `sku`). Pedido guarda `card_last_4`, `total_cents`, `payment_reference`, `refund_reference`, `failure_reason`, timestamps de transição e `version`. Status (`order_status`): `PENDING`, `PAID`, `PAYMENT_FAILED`, `SHIPPED`, `DELIVERED`, `DELIVERY_FAILED`, `REFUNDED`. |
+| Order        | `orders`, `order_items`, `order_status_history` | `OrderItem` é entidade interna. Itens guardam snapshot (`unit_price_cents`, `product_name`, `sku`). Pedido guarda `card_last_4`, `total_cents`, `payment_reference`, `refund_reference`, `failure_reason`, timestamps de transição e `version`. Status (`order_status`): `PENDING`, `PAID`, `PAYMENT_FAILED`, `SHIPPED`, `DELIVERED`, `DELIVERY_FAILED`, `REFUNDED`. |
 | Product      | `products`                 | `category_id` (obrigatório), `sku` único, preço atual em centavos, ativo/inativo. Sem estoque e sem variações (tamanho/cor).                                                                                                                           |
 | Category     | `categories`               | `name`, `slug` único, `parent_id` (árvore; `null` = raiz).                                                                                                                                                   |
 | Cart         | Redis `cart:{userId}`      | Um por usuário; linhas produto → quantidade, sem preço (copiado no checkout).                                                                                                                                |
@@ -91,7 +90,7 @@ Os três compose usam os mesmos nomes de serviço (`api`, `payment`, `workers`..
 | User         | `users`                    | `email` único, `name`, `role` (`CUSTOMER` \| `ADMIN`), `password_hash`, `phone` (só dígitos; define o tópico do ntfy).                                                                                         |
 | RefreshToken | `refresh_tokens`           | `token_hash`, `user_id`, `family_id`, `audience` (`STORE` \| `ADMIN`), `expires_at`, `revoked_at`. (`replaced_by` ainda não existe: a entidade não guarda quem substituiu o token.)                                                            |
 
-**Cartão do pedido (`card_last_4`).** O web envia no checkout só os 4 últimos dígitos (VO `CardLast4`, exatamente 4 dígitos). Eles vão no pedido e no payload de `order.created`, para os workers pagarem (inclusive nas novas tentativas) sem consultar o banco. O banco e o domínio validam só o formato; o significado de cada final é do simulador de pagamento:
+**Cartão do pedido (`card_last_4`).** O web envia no checkout só os 4 últimos dígitos (VO `CardLast4`, exatamente 4 dígitos). Eles vão no pedido e no payload de `order.created`, para o worker pagar (inclusive nas novas tentativas) sem consultar o banco. O banco e o domínio validam só o formato; o significado de cada final é do simulador de pagamento:
 
 | Final  | Comportamento do payment                |
 | ------ | --------------------------------------- |
@@ -100,7 +99,7 @@ Os três compose usam os mesmos nomes de serviço (`api`, `payment`, `workers`..
 | `0003` | Gateway instável (aprova na 3ª tentativa) |
 | `0004` | Gateway fora do ar                      |
 
-Opcional: `order_status_history` (auditoria e métrica de tempo até entrega). Carrinho no Redis; endereço, pagamento e entrega não são modelados (simulados por serviços).
+**Histórico de status (`order_status_history`, migration 0004).** Uma linha por status por onde o pedido passou (`status`, `reason` nas falhas, `occurred_at` = hora do fato), gravada na mesma transação da mudança de status. É registro do agregado `Order`, não entidade: só cresce, como `stock_movements`. O cliente vê em `GET /orders/me/{id}/history` e o painel em `GET /orders/{id}/history` (ordem cronológica). Serve também para a métrica de tempo até a entrega. Carrinho no Redis; endereço, pagamento e entrega não são modelados (simulados por serviços).
 
 ### Tabelas técnicas (não são domínio)
 
@@ -113,13 +112,13 @@ Opcional: `order_status_history` (auditoria e métrica de tempo até entrega). C
 ## Fluxo do pedido
 
 1. A api grava o pedido como `pending`, reserva estoque e publica `order.created` via **transactional outbox**.
-2. Os workers processam o pagamento e publicam `order.paid` ou `order.payment_failed`.
+2. O worker da api processa o pagamento (HTTP no payment), grava `PAID` ou `PAYMENT_FAILED` e publica `order.paid` ou `order.payment_failed` pelo outbox.
 3. Se o pagamento falha, a **saga** libera o estoque reservado. Se a entrega falha, há estorno.
-4. O delivery agenda a entrega com TTL + DLX e publica `order.shipped` e depois `order.delivered`.
+4. O delivery agenda a entrega com TTL + DLX e publica `delivery.shipped` e depois `delivery.delivered` (ou `delivery.failed`); o worker da api aplica cada um e publica o `order.*` correspondente.
 5. O notifications avisa o cliente a cada mudança de status.
 6. O web acompanha o status do pedido em tempo real por SSE.
 
-Só os workers (e a api) escrevem no banco; os outros serviços conversam por eventos.
+Só a api (processo HTTP e worker) escreve no banco e publica `order.*`; payment responde por HTTP e delivery publica os próprios fatos (`delivery.*`). _(Substitui a decisão anterior de um serviço `workers` separado e de o delivery publicar `order.shipped`/`order.delivered`.)_
 
 ## Infra compartilhada
 

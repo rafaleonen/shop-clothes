@@ -225,11 +225,62 @@ describe("rotas de pedidos", () => {
     });
   });
 
+  describe("histórico de status", () => {
+    /** Faz o checkout da Ana e devolve o id do pedido (com o PENDING no histórico). */
+    const placeAnaOrder = async () => {
+      const res = await app.inject({
+        method: "POST",
+        url: "/orders",
+        headers: store(ANA),
+        payload: { cardLast4: "0001" },
+      });
+      return res.json<{ id: string; placedAt: string }>();
+    };
+
+    it("GET /orders/me/:id/history: a linha do tempo do pedido", async () => {
+      const order = await placeAnaOrder();
+
+      const res = await app.inject({ method: "GET", url: `/orders/me/${order.id}/history`, headers: store(ANA) });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual([{ status: "PENDING", reason: null, occurredAt: order.placedAt }]);
+    });
+
+    it("GET /orders/me/:id/history de outro usuário ou inexistente → 404", async () => {
+      const order = await placeAnaOrder();
+
+      for (const url of [`/orders/me/${order.id}/history`, `/orders/me/${MISSING}/history`]) {
+        const res = await app.inject({ method: "GET", url, headers: store(BRUNO) });
+        expect(res.statusCode).toBe(404);
+        expect(res.json()).toMatchObject({ code: "order_not_found" });
+      }
+    });
+
+    it("GET /orders/:id/history (painel): qualquer pedido; sem histórico → lista vazia", async () => {
+      const order = await placeAnaOrder();
+
+      const placed = await app.inject({ method: "GET", url: `/orders/${order.id}/history`, headers: ADMIN });
+      expect(placed.json()).toHaveLength(1);
+
+      // Pedido restaurado direto (sem checkout por aqui): existe, mas sem linhas.
+      const restored = await app.inject({ method: "GET", url: `/orders/${BRUNO_ORDER}/history`, headers: ADMIN });
+      expect(restored.statusCode).toBe(200);
+      expect(restored.json()).toEqual([]);
+    });
+
+    it("id malformado → 400", async () => {
+      const res = await app.inject({ method: "GET", url: "/orders/me/abc/history", headers: store(ANA) });
+
+      expect(res.statusCode).toBe(400);
+    });
+  });
+
   describe("audiences", () => {
     it.each([
       ["POST", "/orders"],
       ["GET", "/orders/me"],
       ["GET", `/orders/me/${ANA_ORDER}`],
+      ["GET", `/orders/me/${ANA_ORDER}/history`],
     ] as const)("%s %s sem token ou com token do painel → 401", async (method, url) => {
       for (const headers of [{}, ADMIN]) {
         const res = await app.inject({ method, url, headers, payload: { cardLast4: "0001" } });
@@ -238,7 +289,7 @@ describe("rotas de pedidos", () => {
       expect(orders.items).toHaveLength(2);
     });
 
-    it.each(["/orders", `/orders/${ANA_ORDER}`])("GET %s sem token ou com token da loja → 401", async (url) => {
+    it.each(["/orders", `/orders/${ANA_ORDER}`, `/orders/${ANA_ORDER}/history`])("GET %s sem token ou com token da loja → 401", async (url) => {
       for (const headers of [{}, store(ANA)]) {
         const res = await app.inject({ method: "GET", url, headers });
         expect(res.statusCode).toBe(401);

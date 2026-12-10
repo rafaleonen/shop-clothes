@@ -12,6 +12,7 @@ import {
   listOrdersQuerySchema,
   orderIdParamsSchema,
   orderSchema,
+  orderStatusHistorySchema,
   placeOrderBodySchema,
   placeOrderHeadersSchema,
 } from "@/presentation/schemas/order.schemas";
@@ -29,8 +30,9 @@ const bearer = { security: [{ bearerAuth: [] }] };
 
 /**
  * Mesmo desenho de `/users`:
- * - loja: `POST /orders` (checkout do carrinho), `GET /orders/me`, `GET /orders/me/:id`;
- * - painel: `GET /orders`, `GET /orders/:id`.
+ * - loja: `POST /orders` (checkout do carrinho), `GET /orders/me`, `GET /orders/me/:id`,
+ *   `GET /orders/me/:id/history`;
+ * - painel: `GET /orders`, `GET /orders/:id`, `GET /orders/:id/history`.
  *
  * O status muda pelos eventos (workers, delivery), não por estas rotas.
  * `/orders/me` (estática) tem prioridade sobre `/orders/:id`.
@@ -106,6 +108,26 @@ export const orderRoutes: FastifyPluginAsyncZod<OrderRoutesOptions> = async (
   );
 
   app.get(
+    "/orders/me/:id/history",
+    {
+      onRequest: authenticateStore,
+      schema: {
+        ...bearer,
+        tags,
+        summary: "Linha do tempo de um pedido do usuário logado (o de outro usuário responde 404)",
+        params: orderIdParamsSchema,
+        response: {
+          200: orderStatusHistorySchema,
+          400: validationErrorResponseSchema,
+          401: errorResponseSchema,
+          404: errorResponseSchema,
+        },
+      },
+    },
+    (request, reply) => controller.findMyHistory(requireAuth(request).sub, request.params, reply),
+  );
+
+  app.get(
     "/orders",
     {
       onRequest: authenticateAdmin,
@@ -142,5 +164,25 @@ export const orderRoutes: FastifyPluginAsyncZod<OrderRoutesOptions> = async (
       },
     },
     (request, reply) => controller.findById(request.params, reply),
+  );
+
+  app.get(
+    "/orders/:id/history",
+    {
+      onRequest: authenticateAdmin,
+      schema: {
+        ...bearer,
+        tags,
+        summary: "Linha do tempo de qualquer pedido (admin)",
+        params: orderIdParamsSchema,
+        response: {
+          200: orderStatusHistorySchema,
+          400: validationErrorResponseSchema,
+          401: errorResponseSchema,
+          404: errorResponseSchema,
+        },
+      },
+    },
+    (request, reply) => controller.findHistory(request.params, reply),
   );
 };

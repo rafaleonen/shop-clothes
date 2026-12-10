@@ -34,6 +34,17 @@ export const orderSchema = z.object({
   refundedAt: nullableDate,
 });
 
+/** Uma linha da linha do tempo do pedido (`order_status_history`). */
+export const orderStatusChangeSchema = z.object({
+  status: z.enum(OrderStatusEnum),
+  reason: z.string().nullable().describe("Motivo, nas falhas de pagamento e de entrega."),
+  occurredAt: z.iso.datetime().describe("Hora do fato (ex.: quando o gateway aprovou), não a da gravação."),
+});
+
+export const orderStatusHistorySchema = z
+  .array(orderStatusChangeSchema)
+  .describe("Status por onde o pedido passou, em ordem cronológica (o primeiro é PENDING).");
+
 export const orderIdParamsSchema = z.object({ id: z.uuid() });
 
 /** Chave da listagem de pedidos (`placed_at DESC, id DESC`). */
@@ -75,6 +86,7 @@ export const placeOrderHeadersSchema = z.looseObject({
 });
 
 export type OrderResponse = z.infer<typeof orderSchema>;
+export type OrderStatusChangeResponse = z.infer<typeof orderStatusChangeSchema>;
 export type OrderIdParams = z.infer<typeof orderIdParamsSchema>;
 export type ListMyOrdersQuery = z.infer<typeof listMyOrdersQuerySchema>;
 export type ListOrdersQuery = z.infer<typeof listOrdersQuerySchema>;

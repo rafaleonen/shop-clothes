@@ -1,4 +1,5 @@
-import { Order, type OrderProps } from "@/domain/entities/order.entity";
+import type { RecordedOrderStatusChange } from "@/application/ports/order-status-history-reader";
+import { Order, type OrderProps, type OrderStatusChange } from "@/domain/entities/order.entity";
 import { OrderItem } from "@/domain/entities/order-item.entity";
 import { OrderStatusEnum, type OrderStatus } from "@/domain/enums/order.enums";
 import { CardLast4 } from "@/domain/value-objects/card-last4.vo";
@@ -7,12 +8,14 @@ import { OrderLines } from "@/domain/value-objects/order-lines.vo";
 import { ProductName } from "@/domain/value-objects/product-name.vo";
 import { Quantity } from "@/domain/value-objects/quantity.vo";
 import { Sku } from "@/domain/value-objects/sku.vo";
-import type { orderItems, orders } from "../drizzle/schema";
+import type { orderItems, orderStatusHistory, orders } from "../drizzle/schema";
 
 type OrderRow = typeof orders.$inferSelect;
 type NewOrderRow = typeof orders.$inferInsert;
 type OrderItemRow = typeof orderItems.$inferSelect;
 type NewOrderItemRow = typeof orderItems.$inferInsert;
+type OrderStatusHistoryRow = typeof orderStatusHistory.$inferSelect;
+type NewOrderStatusHistoryRow = typeof orderStatusHistory.$inferInsert;
 
 /**
  * ENUM `order_status` do Postgres → enum do domínio. Um Record (e não um cast) faz o
@@ -89,6 +92,29 @@ export const OrderMapper = {
       unitPriceCents: item.unitPrice.cents,
       quantity: item.quantity.value,
     }));
+  },
+
+  /** Mudanças de status pendentes (`order.pullStatusChanges()`) → linhas do histórico. */
+  toPersistenceStatusChanges(
+    orderId: string,
+    changes: readonly OrderStatusChange[],
+  ): NewOrderStatusHistoryRow[] {
+    return changes.map((change) => ({
+      orderId,
+      status: change.status,
+      reason: change.reason,
+      occurredAt: change.occurredAt.toISOString(),
+    }));
+  },
+
+  /** Linha do histórico → registro de leitura (OrderStatusHistoryReader). */
+  statusChangeToRecord(row: OrderStatusHistoryRow): RecordedOrderStatusChange {
+    return {
+      id: row.id,
+      status: STATUS_FROM_ROW[row.status],
+      reason: row.reason,
+      occurredAt: new Date(row.occurredAt),
+    };
   },
 };
 

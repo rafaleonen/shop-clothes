@@ -70,6 +70,10 @@ describe("applyOrderTransition", () => {
       { aggregateType: "order", aggregateId: "order-1", type: "order.shipped", createdAt: AT },
     ]);
     expect(inbox.items).toEqual([{ messageId: "event-1", consumer: CONSUMER, processedAt: NOW }]);
+    // O histórico vai junto, no update do pedido, com a hora do fato.
+    expect(orders.history).toEqual([
+      { orderId: "order-1", status: OrderStatusEnum.Shipped, reason: null, occurredAt: AT },
+    ]);
     expect(uow.commits).toBe(1);
     expect(logger.entries).toContainEqual({
       level: "info",
@@ -92,6 +96,7 @@ describe("applyOrderTransition", () => {
     expect(expectRight(await ship({ ...trigger, eventId: "event-2" }))).toBe("already_applied");
     expect((await saved()).version).toBe(1);
     expect(outbox.items).toHaveLength(1);
+    expect(orders.history).toHaveLength(1);
     // A mensagem fica registrada: reentregá-la é duplicate.
     expect(inbox.items.map((m) => m.messageId)).toEqual(["event-1", "event-2"]);
   });
@@ -105,6 +110,7 @@ describe("applyOrderTransition", () => {
     expect(await saved()).toMatchObject({ status: OrderStatusEnum.Pending, version: 0 });
     expect(outbox.items).toEqual([]);
     expect(inbox.items).toEqual([]);
+    expect(orders.history).toEqual([]);
     expect(uow.rollbacks).toBe(1);
     expect(logger.entries.at(-1)).toMatchObject({ level: "warn", message: "order.transition_rejected" });
   });

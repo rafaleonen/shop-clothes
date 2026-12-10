@@ -4,7 +4,7 @@ import {
   type CursorPageRequest,
 } from "@/core/pagination";
 import { left, right, type Either } from "@/core/either";
-import { Order } from "@/domain/entities/order.entity";
+import { Order, type OrderStatusChange } from "@/domain/entities/order.entity";
 import { OrderVersionConflictError } from "@/domain/errors/order.errors";
 import type {
   OrderCursor,
@@ -20,10 +20,13 @@ import type { Rollbackable } from "@test/fakes/in-memory-unit-of-work";
  * - lock otimista: update só grava se a version gravada for `order.version`, e incrementa;
  *   senão → OrderVersionConflictError;
  * - update não altera userId, placedAt nem os itens;
+ * - create/update gravam as mudanças de status pendentes (`pullStatusChanges`) em `history`,
+ *   como o Drizzle grava em order_status_history (lidas pelo InMemoryOrderStatusHistoryReader);
  * - `Rollbackable`: um rollback da InMemoryUnitOfWork desfaz o que foi gravado no `run`.
  */
 export class InMemoryOrderRepository implements OrderRepository, Rollbackable {
   private rows = new Map<string, Order>();
+  private recorded: RecordedChange[] = [];
 
   constructor(orders: Order[] = []) {
     for (const o of orders) this.rows.set(o.id, clone(o));
@@ -34,10 +37,17 @@ export class InMemoryOrderRepository implements OrderRepository, Rollbackable {
     return [...this.rows.values()].map((o) => clone(o));
   }
 
+  /** O histórico gravado, na ordem de gravação (a posição + 1 faz o papel da identity). */
+  get history(): RecordedChange[] {
+    return [...this.recorded];
+  }
+
   snapshot(): () => void {
     const saved = new Map(this.rows);
+    const savedHistory = [...this.recorded];
     return () => {
       this.rows = saved;
+      this.recorded = savedHistory;
     };
   }
 
@@ -67,6 +77,7 @@ export class InMemoryOrderRepository implements OrderRepository, Rollbackable {
       throw new Error(`Pedido ${order.id} já existe (PK duplicada)`);
     }
     this.rows.set(order.id, clone(order));
+    this.record(order);
     return Promise.resolve();
   }
 
@@ -88,8 +99,19 @@ export class InMemoryOrderRepository implements OrderRepository, Rollbackable {
         version: current.version + 1,
       }),
     );
+    this.record(order);
     return Promise.resolve(right(undefined));
   }
+
+  private record(order: Order): void {
+    for (const change of order.pullStatusChanges()) {
+      this.recorded.push({ ...change, orderId: order.id });
+    }
+  }
+}
+
+export interface RecordedChange extends OrderStatusChange {
+  readonly orderId: string;
 }
 
 type Fixed = Pick<Order, "userId" | "placedAt" | "lines" | "version">;

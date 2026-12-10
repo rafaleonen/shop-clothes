@@ -247,6 +247,40 @@ export const orderItems = pgTable(
   ],
 );
 
+export const orderStatusHistory = pgTable(
+  "order_status_history",
+  {
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    id: bigint({ mode: "number" }).primaryKey().generatedAlwaysAsIdentity({
+      name: "order_status_history_id_seq",
+      startWith: 1,
+      increment: 1,
+      minValue: 1,
+      maxValue: 100_000,
+      cache: 1,
+    }),
+    orderId: uuid("order_id").notNull(),
+    status: orderStatus().notNull(),
+    reason: text(),
+    occurredAt: timestamp("occurred_at", {
+      withTimezone: true,
+      mode: "string",
+    }).notNull(),
+  },
+  (table) => [
+    index("order_status_history_order_id_occurred_at_idx").using(
+      "btree",
+      table.orderId.asc().nullsLast().op("timestamptz_ops"),
+      table.occurredAt.asc().nullsLast().op("timestamptz_ops"),
+    ),
+    foreignKey({
+      columns: [table.orderId],
+      foreignColumns: [orders.id],
+      name: "order_status_history_order_id_fkey",
+    }).onDelete("cascade"),
+  ],
+);
+
 export const outboxMessages = pgTable(
   "outbox_messages",
   {

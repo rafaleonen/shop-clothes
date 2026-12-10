@@ -1,3 +1,4 @@
+import type { OrderStatusHistoryReader } from "@/application/ports/order-status-history-reader";
 import type { StockMovementReader } from "@/application/ports/stock-movement-reader";
 import type { Clock } from "@/application/ports/clock";
 import type { Hasher } from "@/application/ports/hasher";
@@ -17,6 +18,7 @@ import { LoadCategoryById } from "@/application/use-cases/category/load-category
 import { LoadCategoryBySlug } from "@/application/use-cases/category/load-category-by-slug.use-case";
 import { UpdateCategory } from "@/application/use-cases/category/update-category.use-case";
 import { LoadOrderById } from "@/application/use-cases/order/load-order-by-id.use-case";
+import { LoadOrderStatusHistory } from "@/application/use-cases/order/load-order-status-history.use-case";
 import { LoadOrders } from "@/application/use-cases/order/load-orders.use-case";
 import { PlaceOrder } from "@/application/use-cases/order/place-order.use-case";
 import { CreateProduct } from "@/application/use-cases/product/create-product.use-case";
@@ -77,6 +79,8 @@ export interface HttpDependenciesInput {
   carts: CartRepository;
   /** Leitura do extrato de estoque (não é repositório de agregado). */
   stockMovements: StockMovementReader;
+  /** Leitura do histórico de status dos pedidos (não é repositório de agregado). */
+  orderStatusHistory: OrderStatusHistoryReader;
   /** Para os casos de uso que gravam mais de um agregado (ex.: produto + saldo de estoque). */
   unitOfWork: UnitOfWork;
   idGenerator: IdGenerator;
@@ -98,6 +102,7 @@ export function createHttpDependencies({
   repositories,
   carts,
   stockMovements,
+  orderStatusHistory,
   unitOfWork,
   idGenerator,
   tokens,
@@ -163,6 +168,7 @@ export function createHttpDependencies({
         }),
         list: new LoadOrders(orders),
         findById: new LoadOrderById(orders),
+        history: new LoadOrderStatusHistory(orders, orderStatusHistory),
       }),
       stock: new StockController({
         findByProduct: new LoadStockByProduct(stock),

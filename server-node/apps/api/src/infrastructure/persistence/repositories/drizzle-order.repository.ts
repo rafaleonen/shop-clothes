@@ -13,9 +13,12 @@ import {
   type CursorPageRequest,
 } from "@/core/pagination";
 import { OrderVersionConflictError } from "@/domain/errors/order.errors";
-import { orderItems, orders } from "../drizzle/schema";
+import { orderItems, orderStatusHistory, orders } from "../drizzle/schema";
 import { OrderMapper } from "../mappers/order.mapper";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+
+/** Sinal interno para desfazer a transação do update quando a version não confere. */
+class VersionConflict extends Error {}
 
 export class DrizzleOrderRepository implements OrderRepository {
   constructor(private readonly db: DB) {}
@@ -84,10 +87,13 @@ export class DrizzleOrderRepository implements OrderRepository {
   }
 
   async create(order: Order): Promise<void> {
-    // Pedido e itens juntos. Se `this.db` já for uma transação (UnitOfWork), vira um savepoint.
+    const history = OrderMapper.toPersistenceStatusChanges(order.id, order.pullStatusChanges());
+    // Pedido, itens e histórico (o PENDING) juntos. Se `this.db` já for uma transação
+    // (UnitOfWork), vira um savepoint.
     await this.db.transaction(async (tx) => {
       await tx.insert(orders).values(OrderMapper.toPersistence(order));
       await tx.insert(orderItems).values(OrderMapper.toPersistenceItems(order));
+      if (history.length > 0) await tx.insert(orderStatusHistory).values(history);
     });
   }
 
@@ -102,15 +108,26 @@ export class DrizzleOrderRepository implements OrderRepository {
       ...changes
     } = OrderMapper.toPersistence(order);
 
-    const updated = await this.db
-      .update(orders)
-      .set({ ...changes, version: sql`${orders.version} + 1` })
-      .where(and(eq(orders.id, id), eq(orders.version, order.version)))
-      .returning({ id: orders.id });
+    const history = OrderMapper.toPersistenceStatusChanges(id, order.pullStatusChanges());
 
-    if (updated.length === 0) {
-      return left(new OrderVersionConflictError(order.id, order.version));
+    try {
+      // Status e histórico na mesma transação: um nunca existe sem o outro.
+      await this.db.transaction(async (tx) => {
+        const updated = await tx
+          .update(orders)
+          .set({ ...changes, version: sql`${orders.version} + 1` })
+          .where(and(eq(orders.id, id), eq(orders.version, order.version)))
+          .returning({ id: orders.id });
+        if (updated.length === 0) throw new VersionConflict();
+
+        if (history.length > 0) await tx.insert(orderStatusHistory).values(history);
+      });
+      return right(undefined);
+    } catch (error) {
+      if (error instanceof VersionConflict) {
+        return left(new OrderVersionConflictError(order.id, order.version));
+      }
+      throw error;
     }
-    return right(undefined);
   }
 }

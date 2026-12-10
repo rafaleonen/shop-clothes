@@ -142,6 +142,9 @@ describe("PlaceOrder", () => {
     ]);
 
     expect(orders.items.map((o) => o.id)).toEqual([order.id]);
+    expect(orders.history).toEqual([
+      { orderId: order.id, status: OrderStatusEnum.Pending, reason: null, occurredAt: NOW },
+    ]);
     expect(stock.items.map((s) => [s.productId, s.reserved.value])).toEqual([
       ["product-1", 2],
       ["product-2", 1],

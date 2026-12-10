@@ -11,6 +11,8 @@ import { FakeTokenGenerator } from "@test/fakes/fake-token-generator";
 import { FixedClock } from "@test/fakes/fixed-clock";
 import { InMemoryUnitOfWork } from "@test/fakes/in-memory-unit-of-work";
 import { InMemoryCartRepository } from "@test/repositories/in-memory-cart.repository";
+import { InMemoryOrderRepository } from "@test/repositories/in-memory-order.repository";
+import { InMemoryOrderStatusHistoryReader } from "@test/repositories/in-memory-order-status-history.reader";
 import { InMemoryStockMovementReader } from "@test/repositories/in-memory-stock-movement.reader";
 import { InMemoryStockRepository } from "@test/repositories/in-memory-stock.repository";
 import type { CartRepository } from "@/domain/repositories/cart.repository";
@@ -45,11 +47,17 @@ export function makeTestApp({
     repositories.stock instanceof InMemoryStockRepository
       ? repositories.stock
       : new InMemoryStockRepository();
-  const unitOfWork = new InMemoryUnitOfWork({ ...repositories, stock });
+  // O histórico lê o que este mesmo repositório de pedidos gravou.
+  const orders =
+    repositories.orders instanceof InMemoryOrderRepository
+      ? repositories.orders
+      : new InMemoryOrderRepository();
+  const unitOfWork = new InMemoryUnitOfWork({ ...repositories, stock, orders });
   const http = createHttpDependencies({
     repositories: unitOfWork.repositories,
     carts,
     stockMovements: new InMemoryStockMovementReader(stock),
+    orderStatusHistory: new InMemoryOrderStatusHistoryReader(orders),
     unitOfWork,
     idGenerator: new UuidIdGenerator(),
     tokens: new FakeTokenGenerator(),

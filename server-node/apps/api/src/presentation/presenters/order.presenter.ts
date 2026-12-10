@@ -1,5 +1,9 @@
+import type { RecordedOrderStatusChange } from "@/application/ports/order-status-history-reader";
 import type { Order } from "@/domain/entities/order.entity";
-import type { OrderResponse } from "@/presentation/schemas/order.schemas";
+import type {
+  OrderResponse,
+  OrderStatusChangeResponse,
+} from "@/presentation/schemas/order.schemas";
 
 const iso = (date: Date | null) => date?.toISOString() ?? null;
 
@@ -31,6 +35,15 @@ export const OrderPresenter = {
       deliveredAt: iso(order.deliveredAt),
       deliveryFailedAt: iso(order.deliveryFailedAt),
       refundedAt: iso(order.refundedAt),
+    };
+  },
+
+  /** Uma linha do histórico. O `id` (identity da tabela) não sai. */
+  statusChangeToHttp(change: RecordedOrderStatusChange): OrderStatusChangeResponse {
+    return {
+      status: change.status,
+      reason: change.reason,
+      occurredAt: change.occurredAt.toISOString(),
     };
   },
 };

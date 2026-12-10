@@ -57,22 +57,31 @@ CREATE TEMP TABLE seed_products (
   sku         text,
   name        text,
   price_cents bigint,
-  on_hand     integer
+  on_hand     integer,
+  description text  -- até 150 caracteres
 ) ON COMMIT DROP;
 
 INSERT INTO seed_products VALUES
-  ('0193a000-0001-7000-8000-000000000001', 'camisetas', 'CAMISETA-OVERSIZED-PULSE', 'Camiseta Oversized Pulse', 14900, 25),
-  ('0193a000-0001-7000-8000-000000000002', 'calcas',    'CALCA-CARGO-ORBIT',        'Calça Cargo Orbit',        32900, 12),
-  ('0193a000-0001-7000-8000-000000000003', 'tenis',     'TENIS-VOLT-RUNNER',        'Tênis Volt Runner',        69900,  8),
-  ('0193a000-0001-7000-8000-000000000004', 'camisetas', 'CAMISETA-NEON-GRID',       'Camiseta Neon Grid',       16900, 20),
-  ('0193a000-0001-7000-8000-000000000005', 'calcas',    'CALCA-JOGGER-DRIFT',       'Calça Jogger Drift',       27900, 15),
-  ('0193a000-0001-7000-8000-000000000006', 'tenis',     'TENIS-NIGHT-COURT',        'Tênis Night Court',        79900,  5),
-  ('0193a000-0001-7000-8000-000000000007', 'camisetas', 'CAMISETA-ESSENTIAL',       'Camiseta Essential',       11900, 40),
+  ('0193a000-0001-7000-8000-000000000001', 'camisetas', 'CAMISETA-OVERSIZED-PULSE', 'Camiseta Oversized Pulse', 14900, 25,
+   'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.'),
+  ('0193a000-0001-7000-8000-000000000002', 'calcas',    'CALCA-CARGO-ORBIT',        'Calça Cargo Orbit',        32900, 12,
+   'Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.'),
+  ('0193a000-0001-7000-8000-000000000003', 'tenis',     'TENIS-VOLT-RUNNER',        'Tênis Volt Runner',        69900,  8,
+   'Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur.'),
+  ('0193a000-0001-7000-8000-000000000004', 'camisetas', 'CAMISETA-NEON-GRID',       'Camiseta Neon Grid',       16900, 20,
+   'Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.'),
+  ('0193a000-0001-7000-8000-000000000005', 'calcas',    'CALCA-JOGGER-DRIFT',       'Calça Jogger Drift',       27900, 15,
+   'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.'),
+  ('0193a000-0001-7000-8000-000000000006', 'tenis',     'TENIS-NIGHT-COURT',        'Tênis Night Court',        79900,  5,
+   'Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.'),
+  ('0193a000-0001-7000-8000-000000000007', 'camisetas', 'CAMISETA-ESSENTIAL',       'Camiseta Essential',       11900, 40,
+   'Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur.'),
   -- Sem estoque de propósito: para testar "produto esgotado" no checkout.
-  ('0193a000-0001-7000-8000-000000000008', 'tenis',     'TENIS-HALO-LOW',           'Tênis Halo Low',           58900,  0);
+  ('0193a000-0001-7000-8000-000000000008', 'tenis',     'TENIS-HALO-LOW',           'Tênis Halo Low',           58900,  0,
+   'Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.');
 
 INSERT INTO products (id, category_id, sku, name, description, price_cents, active, created_at, updated_at)
-SELECT sp.id, c.id, sp.sku, sp.name, '', sp.price_cents, true, now(), now()
+SELECT sp.id, c.id, sp.sku, sp.name, sp.description, sp.price_cents, true, now(), now()
 FROM seed_products sp
 JOIN categories c ON c.slug = sp.category;
 

@@ -1,0 +1,49 @@
+# Orquestra a infra compartilhada (infra/compose.base.yml).
+# Uso: `task --list` mostra os comandos.
+version: "3"
+
+vars:
+  COMPOSE: docker compose -p ecommerce -f infra/compose.base.yml
+
+tasks:
+  up:
+    desc: Sobe a infra (postgres, redis, rabbitmq, mailpit, ntfy, otel-lgtm) e aplica as migrations
+    cmds:
+      - "{{.COMPOSE}} up -d --build"
+
+  down:
+    desc: Derruba os containers (mantém os volumes)
+    cmds:
+      - "{{.COMPOSE}} down --remove-orphans"
+
+  destroy:
+    desc: Derruba os containers e apaga os volumes (banco zerado)
+    prompt: Isso apaga os volumes do Postgres e do ntfy. Continuar?
+    cmds:
+      - "{{.COMPOSE}} down --remove-orphans --volumes"
+
+  ps:
+    desc: Lista os containers
+    cmds:
+      - "{{.COMPOSE}} ps"
+
+  logs:
+    desc: "Acompanha os logs (todos ou um serviço: task logs -- postgres)"
+    cmds:
+      - "{{.COMPOSE}} logs -f {{.CLI_ARGS}}"
+
+  db:migrate:
+    desc: Aplica as migrations de contracts/db/migrations (tern)
+    cmds:
+      - "{{.COMPOSE}} run --rm --build migrate"
+
+  db:seed:
+    desc: Recria os dados de desenvolvimento (contracts/db/seed.sql); roda as migrations antes
+    cmds:
+      - "{{.COMPOSE}} run --rm seed"
+
+  db:psql:
+    desc: Abre um psql no banco
+    interactive: true
+    cmds:
+      - "{{.COMPOSE}} exec postgres psql -U app -d shop"

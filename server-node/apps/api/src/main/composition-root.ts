@@ -6,6 +6,7 @@ import { Argon2Hasher } from "@/infrastructure/crypto/argon2-hasher";
 import { CryptoRefreshTokenGenerator } from "@/infrastructure/crypto/crypto-refresh-token-generator";
 import { JoseTokenGenerator } from "@/infrastructure/crypto/jose-token-generator";
 import { UuidIdGenerator } from "@/infrastructure/crypto/uuid-id-generator";
+import { DrizzleOrderStatusHistoryReader } from "@/infrastructure/persistence/repositories/drizzle-order-status-history.reader";
 import { DrizzleStockMovementReader } from "@/infrastructure/persistence/repositories/drizzle-stock-movement.reader";
 import { RedisCartRepository } from "@/infrastructure/redis/repositories/redis-cart.repository";
 import { createHttpDependencies, type HttpDependencies } from "./http-dependencies";
@@ -45,6 +46,7 @@ export async function createContainer(config: Config): Promise<Container> {
     repositories,
     carts: new RedisCartRepository(redis, config.CART_TTL_SECONDS),
     stockMovements: new DrizzleStockMovementReader(db),
+    orderStatusHistory: new DrizzleOrderStatusHistoryReader(db),
     unitOfWork,
     idGenerator: new UuidIdGenerator(),
     tokens: new JoseTokenGenerator(config.JWT_SECRET, config.JWT_ISSUER),

@@ -205,5 +205,5 @@ Para casos de uso com `UnitOfWork`, use `InMemoryUnitOfWork` (`test/fakes`): ela
 
 ## Pendências
 
-- **Testes de integração dos repositórios** (Testcontainers com Postgres + migrations do tern, via `@test/helpers/postgres`): existem para todos os repositórios (category, user, refresh-token, product, order, stock, outbox, inbox e idempotency), para o `DrizzleStockMovementReader` e para o `PostgresJobLock`. Falta o rollback real da `DrizzleUnitOfWork`.
+- **Testes de integração dos repositórios** (Testcontainers com Postgres + migrations do tern, via `@test/helpers/postgres`): existem para todos os repositórios (category, user, refresh-token, product, order, stock, outbox, inbox e idempotency), para os readers `DrizzleStockMovementReader` e `DrizzleOrderStatusHistoryReader` e para o `PostgresJobLock`. Falta o rollback real da `DrizzleUnitOfWork`.
 - **Casos de uso que gravam no outbox**: o relay (`PublishOutboxBatch` + `OutboxRelay`) já roda, mas nenhum caso de uso chama `outbox.add` ainda (checkout, transições do pedido).

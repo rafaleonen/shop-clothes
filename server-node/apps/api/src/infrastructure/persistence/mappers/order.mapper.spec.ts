@@ -243,4 +243,32 @@ describe("OrderMapper", () => {
       expect(OrderMapper.toPersistenceItems(order)).toEqual(itemRows);
     });
   });
+
+  describe("histórico de status", () => {
+    const AT = new Date("2026-01-01T10:05:00.123Z");
+
+    it("toPersistenceStatusChanges: cada mudança vira uma linha ligada ao pedido, data em ISO", () => {
+      expect(
+        OrderMapper.toPersistenceStatusChanges("order-1", [
+          { status: OrderStatusEnum.Pending, reason: null, occurredAt: AT },
+          { status: OrderStatusEnum.PaymentFailed, reason: "recusado", occurredAt: AT },
+        ]),
+      ).toEqual([
+        { orderId: "order-1", status: "PENDING", reason: null, occurredAt: "2026-01-01T10:05:00.123Z" },
+        { orderId: "order-1", status: "PAYMENT_FAILED", reason: "recusado", occurredAt: "2026-01-01T10:05:00.123Z" },
+      ]);
+    });
+
+    it("statusChangeToRecord: linha → registro com o id da tabela e a data como Date", () => {
+      expect(
+        OrderMapper.statusChangeToRecord({
+          id: 7,
+          orderId: "order-1",
+          status: "DELIVERY_FAILED",
+          reason: "extraviado",
+          occurredAt: "2026-01-01T10:05:00.123Z",
+        }),
+      ).toEqual({ id: 7, status: OrderStatusEnum.DeliveryFailed, reason: "extraviado", occurredAt: AT });
+    });
+  });
 });

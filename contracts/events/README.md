@@ -6,7 +6,8 @@ Contrato de mensageria entre as stacks. Node, Python e Go publicam e consomem co
 
 | Exchange     | Tipo   | Uso                                                       |
 | ------------ | ------ | --------------------------------------------------------- |
-| `orders`     | topic  | Todos os eventos de pedido. A routing key é o nome do evento. |
+| `orders`     | topic  | Todos os eventos de pedido. A routing key é o nome do evento. **Só a api publica aqui.** |
+| `delivery`   | topic  | Fatos da entrega, publicados pelo delivery (`delivery.*`). A api os transforma em `order.*`. |
 | `orders.dlx` | direct | Dead-letter: recebe o que foi rejeitado e entrega na `.dlq` da fila. |
 
 Exchanges, filas e mensagens são duráveis/persistentes.
@@ -17,6 +18,23 @@ Exchanges, filas e mensagens são duráveis/persistentes.
 
 O payload de cada um é o `payload` do evento de domínio em `server-node/apps/api/src/domain/events/order.events.ts` (datas em ISO 8601, dinheiro em centavos).
 
+**Um dono por evento.** Os `order.*` só saem da api, pelo outbox, quando o agregado `Order` muda de status (cada transição gera o seu evento de domínio). Payment e delivery não publicam `order.*`:
+
+- o **payment** responde por HTTP; o worker da api chama, aplica `PAID` / `PAYMENT_FAILED` (ou `REFUNDED`, no estorno) e publica o `order.*` correspondente;
+- o **delivery** publica os próprios fatos no exchange `delivery`; o worker da api consome, aplica a transição e publica o `order.*`.
+
+Assim notifications, best-sellers e o SSE ouvem um fluxo só (`order.*`), sempre coerente com o que está gravado no banco, e o mesmo fato nunca sai duas vezes por dois serviços.
+
+## Routing keys do delivery (exchange `delivery`)
+
+| Routing key          | Payload                              | Na api vira |
+| -------------------- | ------------------------------------ | ----------- |
+| `delivery.shipped`   | `{ shippedAt }`                      | `SHIPPED` → `order.shipped` |
+| `delivery.delivered` | `{ deliveredAt }`                    | `DELIVERED` → `order.delivered` |
+| `delivery.failed`    | `{ reason, failedAt }`               | `DELIVERY_FAILED` → `order.delivery_failed` (dispara o estorno) |
+
+Mesmo formato de mensagem da tabela abaixo; o header `aggregate-id` é o id do pedido. Datas em ISO 8601 (UTC): são a hora do fato e viram a data da transição na api.
+
 ## Mensagem
 
 | Campo AMQP             | Conteúdo                                                  |
@@ -26,7 +44,7 @@ O payload de cada um é o `payload` do evento de domínio em `server-node/apps/a
 | `timestamp`            | Quando o evento aconteceu (segundos Unix).                |
 | `content_type`         | `application/json`                                        |
 | `delivery_mode`        | `2` (persistente)                                         |
-| `app_id`               | Serviço que publicou (`api`, `workers`...).               |
+| `app_id`               | Serviço que publicou (`api`, `delivery`).                 |
 | header `aggregate-id`  | Id do agregado (o pedido).                                |
 | header `traceparent`   | Contexto W3C do trace, para continuar o trace no consumer. |
 | header `x-retry-count` | Quantas vezes a mensagem voltou do retry (ausente = primeira entrega). |
@@ -50,6 +68,13 @@ Declarar uma fila que já existe com outros argumentos falha (`PRECONDITION_FAIL
 | ------------------ | ------------ | ---- |
 | `api.best-sellers` | `order.paid` | api (ranking de mais vendidos no Redis) |
 | `api.stock-release` | `order.payment_failed` | api (compensação da saga: libera o estoque reservado) |
+| `api.payment` | `order.created` | api (chama `POST /payments` e aplica `PAID` / `PAYMENT_FAILED`) |
+| `api.delivery-status` | `delivery.shipped`, `delivery.delivered`, `delivery.failed` (exchange `delivery`) | api (aplica `SHIPPED` / `DELIVERED` / `DELIVERY_FAILED`) |
+| `api.refund` | `order.delivery_failed` | api (chama `POST /refunds` e aplica `REFUNDED`) |
+
+A fila `api.delivery-status` se liga à exchange `delivery`; o retry e a DLQ continuam por `orders.dlx`.
+
+**Hora do fato.** A api grava na transição a data do fato, não a do consumo: `shippedAt` / `deliveredAt` / `failedAt` do payload do delivery e o `processedAt` da resposta do payment (contrato HTTP em `contracts/payment.openapi.yaml`). As três stacks fazem igual.
 
 ## Processamento
 

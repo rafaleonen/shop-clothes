@@ -47,9 +47,22 @@ CREATE TABLE IF NOT EXISTS order_items (
   CONSTRAINT order_items_order_product_key UNIQUE (order_id, product_id)
 );
 
+CREATE TABLE IF NOT EXISTS order_status_history (
+  id          bigint       GENERATED ALWAYS AS IDENTITY PRIMARY KEY, -- como stock_movements
+  order_id    uuid         NOT NULL REFERENCES orders (id) ON DELETE CASCADE,
+  status      order_status NOT NULL,
+  reason      text,
+  occurred_at timestamptz  NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS order_status_history_order_id_occurred_at_idx
+  ON order_status_history (order_id, occurred_at);
+
+
 ---- create above / drop below ----
 
 -- Ordem inversa da criação: order_items tem FK para orders. Os índices caem com as tabelas.
+DROP TABLE IF EXISTS order_status_history;
 DROP TABLE IF EXISTS order_items;
 DROP TABLE IF EXISTS orders;
 

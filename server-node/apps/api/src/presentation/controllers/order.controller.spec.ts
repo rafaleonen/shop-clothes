@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { LoadOrderById } from "@/application/use-cases/order/load-order-by-id.use-case";
+import { LoadOrderStatusHistory } from "@/application/use-cases/order/load-order-status-history.use-case";
 import { LoadOrders } from "@/application/use-cases/order/load-orders.use-case";
 import { PlaceOrder } from "@/application/use-cases/order/place-order.use-case";
 import { OrderStatusEnum } from "@/domain/enums/order.enums";
@@ -16,6 +17,7 @@ import { SequentialIdGenerator } from "@test/fakes/sequential-id-generator";
 import { InMemoryCartRepository } from "@test/repositories/in-memory-cart.repository";
 import { InMemoryIdempotencyRepository } from "@test/repositories/in-memory-idempotency.repository";
 import { InMemoryOrderRepository } from "@test/repositories/in-memory-order.repository";
+import { InMemoryOrderStatusHistoryReader } from "@test/repositories/in-memory-order-status-history.reader";
 import { InMemoryProductRepository } from "@test/repositories/in-memory-product.repository";
 import { InMemoryStockRepository } from "@test/repositories/in-memory-stock.repository";
 import { decodeCursor } from "@/presentation/pagination/cursor";
@@ -56,6 +58,7 @@ describe("OrderController", () => {
       }),
       list: new LoadOrders(orders),
       findById: new LoadOrderById(orders),
+      history: new LoadOrderStatusHistory(orders, new InMemoryOrderStatusHistoryReader(orders)),
     });
   });
 
@@ -137,5 +140,24 @@ describe("OrderController", () => {
       "order-bruno",
     ]);
     expect(await sut.findById({ id: "order-bruno" }, spy.reply)).toMatchObject({ userId: "bruno" });
+  });
+
+  it("findMyHistory: a linha do tempo do pedido, com datas ISO e sem o id da tabela", async () => {
+    await sut.place("ana", { cardLast4: "0001" }, {}, spy.reply);
+    const { id } = spy.body as { id: string };
+
+    expect(await sut.findMyHistory("ana", { id }, new ReplySpy().reply)).toEqual([
+      { status: "PENDING", reason: null, occurredAt: NOW.toISOString() },
+    ]);
+  });
+
+  it("findMyHistory de outro usuário → 404; findHistory (painel) devolve", async () => {
+    await sut.place("ana", { cardLast4: "0001" }, {}, spy.reply);
+    const { id } = spy.body as { id: string };
+
+    const notFound = new ReplySpy();
+    await sut.findMyHistory("bruno", { id }, notFound.reply);
+    expect(notFound.statusCode).toBe(404);
+    expect(await sut.findHistory({ id }, new ReplySpy().reply)).toHaveLength(1);
   });
 });

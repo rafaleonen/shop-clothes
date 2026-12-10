@@ -1,5 +1,5 @@
 import { relations } from "drizzle-orm/relations";
-import { users, refreshTokens, orders, categories, products, orderItems, stock, stockMovements } from "./schema";
+import { users, refreshTokens, orders, categories, products, orderItems, orderStatusHistory, stock, stockMovements } from "./schema";
 
 export const refreshTokensRelations = relations(refreshTokens, ({one}) => ({
 	user: one(users, {
@@ -19,6 +19,7 @@ export const ordersRelations = relations(orders, ({one, many}) => ({
 		references: [users.id]
 	}),
 	orderItems: many(orderItems),
+	orderStatusHistories: many(orderStatusHistory),
 	stockMovements: many(stockMovements),
 }));
 
@@ -69,6 +70,12 @@ export const stockMovementsRelations = relations(stockMovements, ({one}) => ({
 	}),
 	order: one(orders, {
 		fields: [stockMovements.orderId],
+		references: [orders.id]
+	}),
+}));
+export const orderStatusHistoryRelations = relations(orderStatusHistory, ({one}) => ({
+	order: one(orders, {
+		fields: [orderStatusHistory.orderId],
 		references: [orders.id]
 	}),
 }));

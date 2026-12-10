@@ -1,0 +1,352 @@
+openapi: 3.1.0
+info:
+  title: Payment (simulador de gateway)
+  version: 2.0.0
+  description: |
+    Contrato do serviço `payment`, igual nas três stacks. Quem chama é só o worker da api:
+    `POST /payments` ao consumir `order.created` e `POST /refunds` ao consumir
+    `order.delivery_failed`. Escrito à mão (o `openapi.yaml` da api é gerado; este não).
+
+    **Assíncrono, com webhook.** O gateway não processa na hora: `POST /payments` e
+    `POST /refunds` só aceitam o pedido (202, `status: PENDING`). Depois de um atraso
+    configurável, o gateway processa e avisa a api por um `POST` no webhook (`WEBHOOK_URL`, ver
+    `webhooks` abaixo) com o resultado: `payment.approved`, `payment.declined` ou
+    `refund.succeeded`. `GET /payments/{id}` e `GET /refunds/{id}` devolvem o estado atual
+    (reconciliação, se um webhook se perder).
+
+    > Mudança da v1 (resposta 201 síncrona com o resultado): o worker da api ainda espera a v1.
+    > Enquanto a rota de webhook da api não existir, o fluxo de pedido não avança com este serviço.
+
+    **Idempotência.** Toda requisição leva `Idempotency-Key`. Repetir a mesma chave com o mesmo
+    corpo responde 202 com o **estado atual** do recurso (pode já estar processado) e
+    `Idempotent-Replayed: true`, sem cobrar ou estornar de novo e sem outro webhook. A mesma
+    chave com outro corpo responde 409. O worker usa `payment:{orderId}` e `refund:{orderId}`:
+    uma mensagem reentregue nunca cobra duas vezes.
+
+    **Recusa não é erro.** Cartão recusado chega pelo webhook como `payment.declined`: o
+    pagamento foi processado e o resultado é definitivo. Erros HTTP são só para o que não foi
+    aceito: 4xx (requisição errada, não adianta repetir) e 503 (indisponível: nada foi aceito,
+    repetir mais tarde com a mesma chave).
+
+    **Hora do fato.** `processedAt` é quando o gateway processou (vai também no `occurredAt` do
+    webhook). A api grava essa data na transição (`paidAt`, `failedAt`, `refundedAt`), não a hora
+    em que recebeu o webhook.
+
+    **Comportamento pelo final do cartão (`cardLast4`):**
+
+    | Final  | `POST /payments`                                 | Webhook            |
+    | ------ | ------------------------------------------------ | ------------------ |
+    | `0001` | 202                                              | `payment.approved` |
+    | `0002` | 202                                              | `payment.declined` (`reason`: sem saldo) |
+    | `0003` | 503 nas duas primeiras tentativas da chave; 202 na 3ª | `payment.approved` |
+    | `0004` | sempre 503                                       | nenhum             |
+    | outros | 202                                              | `payment.approved` |
+
+    Latência, taxa de falha extra (503 aleatório), atraso do processamento e retry do webhook
+    são configuráveis no serviço.
+
+    O header `traceparent` (W3C) é aceito e reenviado no webhook: o trace continua na api.
+servers:
+  - url: http://localhost:8081
+paths:
+  /payments:
+    post:
+      operationId: createPayment
+      summary: Pede a cobrança de um pedido
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePaymentRequest"
+      responses:
+        "202":
+          description: Cobrança aceita. O resultado chega pelo webhook.
+          headers:
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/IdempotencyConflict"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /payments/{id}:
+    get:
+      operationId: getPayment
+      summary: Estado atual de um pagamento
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: O pagamento.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /refunds:
+    post:
+      operationId: createRefund
+      summary: Pede o estorno de um pagamento aprovado
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRefundRequest"
+      responses:
+        "202":
+          description: Estorno aceito. O resultado chega pelo webhook.
+          headers:
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Refund"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: Pagamento inexistente ou não aprovado (ainda pendente ou recusado).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: |
+            A mesma `Idempotency-Key` já foi usada com outro corpo (`IDEMPOTENCY_KEY_REUSED`), ou o
+            pagamento já tem um estorno feito com outra chave (`PAYMENT_ALREADY_REFUNDED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /refunds/{id}:
+    get:
+      operationId: getRefund
+      summary: Estado atual de um estorno
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: O estorno.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Refund"
+        "404":
+          $ref: "#/components/responses/NotFound"
+webhooks:
+  gatewayEvent:
+    post:
+      operationId: receiveGatewayEvent
+      summary: Resultado de um pagamento ou estorno, enviado para `WEBHOOK_URL`
+      description: |
+        Enviado uma vez por recurso processado, com entrega **at-least-once**: se a resposta não
+        for 2xx (ou demorar além do timeout), o gateway tenta de novo com backoff e, esgotadas as
+        tentativas, desiste (o estado continua em `GET /payments/{id}`). O mesmo evento pode chegar
+        mais de uma vez: deduplique pelo `id` (igual ao header `Webhook-Id`).
+      parameters:
+        - name: Webhook-Id
+          in: header
+          required: true
+          description: Igual ao `id` do evento. Chave de deduplicação (inbox).
+          schema:
+            type: string
+        - name: Webhook-Attempt
+          in: header
+          required: true
+          description: Número da tentativa de entrega, a partir de 1.
+          schema:
+            type: integer
+            minimum: 1
+        - name: traceparent
+          in: header
+          required: false
+          description: O `traceparent` da requisição que criou o recurso, se veio.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WebhookEvent"
+      responses:
+        "2XX":
+          description: Recebido. Qualquer outro status (ou timeout) gera nova tentativa.
+components:
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+  headers:
+    IdempotentReplayed:
+      description: "`true` quando a requisição repete uma chave já aceita; o corpo é o estado atual do recurso."
+      schema:
+        type: string
+        enum: ["true"]
+  responses:
+    BadRequest:
+      description: Corpo ou headers inválidos (inclusive sem `Idempotency-Key`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: Recurso inexistente.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    IdempotencyConflict:
+      description: A mesma `Idempotency-Key` já foi usada com outro corpo.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unavailable:
+      description: Gateway indisponível. Nada foi aceito; repetir com a mesma chave.
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 0
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    CreatePaymentRequest:
+      type: object
+      additionalProperties: false
+      required: [orderId, amountCents, cardLast4]
+      properties:
+        orderId:
+          type: string
+          format: uuid
+        amountCents:
+          type: integer
+          minimum: 1
+        cardLast4:
+          type: string
+          pattern: "^[0-9]{4}$"
+    Payment:
+      type: object
+      required: [id, orderId, status, amountCents, createdAt]
+      properties:
+        id:
+          type: string
+          description: Referência do pagamento (vira `orders.payment_reference`). Existe também na recusa.
+        orderId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [PENDING, APPROVED, DECLINED]
+        reason:
+          type: string
+          description: Motivo da recusa. Só com `DECLINED`.
+        amountCents:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+          description: Quando o gateway aceitou a cobrança.
+        processedAt:
+          type: string
+          format: date-time
+          description: Quando o gateway processou. Ausente enquanto `PENDING`.
+    CreateRefundRequest:
+      type: object
+      additionalProperties: false
+      required: [paymentId, amountCents]
+      properties:
+        paymentId:
+          type: string
+          description: O `id` do pagamento aprovado.
+        amountCents:
+          type: integer
+          minimum: 1
+          description: Valor estornado; o simulador só aceita o valor total (outro valor → 400).
+    Refund:
+      type: object
+      required: [id, paymentId, status, amountCents, createdAt]
+      properties:
+        id:
+          type: string
+          description: Referência do estorno (vira `orders.refund_reference`).
+        paymentId:
+          type: string
+        status:
+          type: string
+          enum: [PENDING, SUCCEEDED]
+        amountCents:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        processedAt:
+          type: string
+          format: date-time
+          description: Quando o gateway processou. Ausente enquanto `PENDING`.
+    WebhookEvent:
+      type: object
+      required: [id, type, occurredAt, data]
+      properties:
+        id:
+          type: string
+          description: Id do evento (igual ao header `Webhook-Id`).
+        type:
+          type: string
+          enum: [payment.approved, payment.declined, refund.succeeded]
+        occurredAt:
+          type: string
+          format: date-time
+          description: O `processedAt` do recurso.
+        data:
+          description: O recurso já processado (`Payment` nos `payment.*`, `Refund` no `refund.succeeded`).
+          oneOf:
+            - $ref: "#/components/schemas/Payment"
+            - $ref: "#/components/schemas/Refund"
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          examples:
+            [
+              GATEWAY_UNAVAILABLE,
+              IDEMPOTENCY_KEY_REUSED,
+              PAYMENT_NOT_FOUND,
+              PAYMENT_ALREADY_REFUNDED,
+              REFUND_NOT_FOUND,
+              VALIDATION_ERROR,
+            ]
+        message:
+          type: string

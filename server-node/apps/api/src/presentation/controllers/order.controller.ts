@@ -1,5 +1,6 @@
 import type { FastifyReply } from "fastify";
 import type { LoadOrderById } from "@/application/use-cases/order/load-order-by-id.use-case";
+import type { LoadOrderStatusHistory } from "@/application/use-cases/order/load-order-status-history.use-case";
 import type { LoadOrders } from "@/application/use-cases/order/load-orders.use-case";
 import type { PlaceOrder } from "@/application/use-cases/order/place-order.use-case";
 import { handleDomainError } from "@/presentation/errors/error-handler";
@@ -17,6 +18,7 @@ export interface OrderUseCases {
   place: PlaceOrder;
   list: LoadOrders;
   findById: LoadOrderById;
+  history: LoadOrderStatusHistory;
 }
 
 /**
@@ -66,6 +68,14 @@ export class OrderController {
     return OrderPresenter.toHttp(result.value);
   }
 
+  /** Linha do tempo de um pedido do usuário logado; o de outro usuário responde 404. */
+  async findMyHistory(userId: string, { id }: OrderIdParams, reply: FastifyReply) {
+    const result = await this.useCases.history.execute({ orderId: id, userId });
+    if (result.isLeft()) return handleDomainError(result.value, reply);
+
+    return result.value.map((change) => OrderPresenter.statusChangeToHttp(change));
+  }
+
   async list({ userId, status, cursor, pageSize }: ListOrdersQuery) {
     const orders = await this.useCases.list.execute({
       pageSize,
@@ -81,5 +91,12 @@ export class OrderController {
     if (result.isLeft()) return handleDomainError(result.value, reply);
 
     return OrderPresenter.toHttp(result.value);
+  }
+
+  async findHistory({ id }: OrderIdParams, reply: FastifyReply) {
+    const result = await this.useCases.history.execute({ orderId: id });
+    if (result.isLeft()) return handleDomainError(result.value, reply);
+
+    return result.value.map((change) => OrderPresenter.statusChangeToHttp(change));
   }
 }

@@ -207,6 +207,7 @@ describe("Order", () => {
       expect(error).toMatchObject({ field: "Order.failureReason" });
       expect(stateOf(order)).toEqual(before);
       expect(order.pullEvents()).toEqual([]);
+      expect(order.pullStatusChanges()).toEqual([]);
     });
   });
 
@@ -270,6 +271,7 @@ describe("Order", () => {
       expect(error).toMatchObject({ field: "Order.failureReason" });
       expect(stateOf(order)).toEqual(before);
       expect(order.pullEvents()).toEqual([]);
+      expect(order.pullStatusChanges()).toEqual([]);
     });
   });
 
@@ -299,6 +301,7 @@ describe("Order", () => {
       expect(error).toMatchObject({ field: "Order.refundReference" });
       expect(stateOf(order)).toEqual(before);
       expect(order.pullEvents()).toEqual([]);
+      expect(order.pullStatusChanges()).toEqual([]);
     });
   });
 
@@ -341,6 +344,7 @@ describe("Order", () => {
       expect(error).toBeInstanceOf(InvalidOrderTransitionError);
       expect(stateOf(order)).toEqual(before);
       expect(order.pullEvents()).toEqual([]);
+      expect(order.pullStatusChanges()).toEqual([]);
     });
   });
 
@@ -387,6 +391,50 @@ describe("Order", () => {
         deliveryFailedAt: T3,
         refundedAt: T4,
       });
+    });
+  });
+
+  describe("histórico de status (pullStatusChanges)", () => {
+    it("place registra PENDING na hora do checkout", () => {
+      expect(placeOrder().pullStatusChanges()).toEqual([
+        { status: OrderStatusEnum.Pending, reason: null, occurredAt: T0 },
+      ]);
+    });
+
+    it("cada transição registra o status e a hora do fato; as falhas, o motivo", () => {
+      const order = placeOrder();
+      expectRight(order.markPaid("pay-1", T1));
+      expectRight(order.ship(T2));
+      expectRight(order.markDeliveryFailed("  extraviado  ", T3));
+      expectRight(order.markRefunded("ref-1", T4));
+
+      expect(order.pullStatusChanges()).toEqual([
+        { status: OrderStatusEnum.Pending, reason: null, occurredAt: T0 },
+        { status: OrderStatusEnum.Paid, reason: null, occurredAt: T1 },
+        { status: OrderStatusEnum.Shipped, reason: null, occurredAt: T2 },
+        { status: OrderStatusEnum.DeliveryFailed, reason: "extraviado", occurredAt: T3 },
+        { status: OrderStatusEnum.Refunded, reason: null, occurredAt: T4 },
+      ]);
+    });
+
+    it("markPaymentFailed registra o motivo", () => {
+      const order = orderIn(OrderStatusEnum.Pending);
+      expectRight(order.markPaymentFailed("Recusado: sem saldo", T1));
+
+      expect(order.pullStatusChanges()).toEqual([
+        { status: OrderStatusEnum.PaymentFailed, reason: "Recusado: sem saldo", occurredAt: T1 },
+      ]);
+    });
+
+    it("pull esvazia: a segunda chamada não devolve nada", () => {
+      const order = placeOrder();
+      order.pullStatusChanges();
+
+      expect(order.pullStatusChanges()).toEqual([]);
+    });
+
+    it("restore não registra histórico (ele já está no banco)", () => {
+      expect(orderIn(OrderStatusEnum.Shipped).pullStatusChanges()).toEqual([]);
     });
   });
 });
