@@ -14,6 +14,7 @@ import { InMemoryUnitOfWork } from "@test/fakes/in-memory-unit-of-work";
 import { ReplySpy } from "@test/fakes/reply-spy";
 import { SequentialIdGenerator } from "@test/fakes/sequential-id-generator";
 import { InMemoryCartRepository } from "@test/repositories/in-memory-cart.repository";
+import { InMemoryIdempotencyRepository } from "@test/repositories/in-memory-idempotency.repository";
 import { InMemoryOrderRepository } from "@test/repositories/in-memory-order.repository";
 import { InMemoryProductRepository } from "@test/repositories/in-memory-product.repository";
 import { InMemoryStockRepository } from "@test/repositories/in-memory-stock.repository";
@@ -33,29 +34,33 @@ describe("OrderController", () => {
       makeOrder({ userId: "ana", status: OrderStatusEnum.Paid }, "order-ana"),
       makeOrder({ userId: "bruno" }, "order-bruno"),
     ]);
+    const idempotencyKeys = new InMemoryIdempotencyRepository();
     const uow = new InMemoryUnitOfWork({
       products,
       orders,
+      idempotencyKeys,
       stock: new InMemoryStockRepository([makeStockItem({}, "product-1")]),
     });
     spy = new ReplySpy();
     sut = new OrderController({
-      place: new PlaceOrder(
-        new InMemoryCartRepository([makeCart({}, "ana")]), // 2× product-1
+      place: new PlaceOrder({
+        carts: new InMemoryCartRepository([makeCart({}, "ana")]), // 2× product-1
         products,
-        uow,
-        new OrderPricingService(),
-        new StockAllocationService(),
-        new SequentialIdGenerator(),
-        new FixedClock(NOW),
-      ),
+        orders,
+        idempotencyKeys,
+        unitOfWork: uow,
+        pricing: new OrderPricingService(),
+        allocation: new StockAllocationService(),
+        idGenerator: new SequentialIdGenerator(),
+        clock: new FixedClock(NOW),
+      }),
       list: new LoadOrders(orders),
       findById: new LoadOrderById(orders),
     });
   });
 
   it("place: 201 com o pedido apresentado (centavos, datas ISO, sem version)", async () => {
-    await sut.place("ana", { cardLast4: "0001" }, spy.reply);
+    await sut.place("ana", { cardLast4: "0001" }, {}, spy.reply);
 
     expect(spy.statusCode).toBe(201);
     expect(spy.body).toMatchObject({
@@ -70,8 +75,22 @@ describe("OrderController", () => {
     expect(spy.body).not.toHaveProperty("version");
   });
 
+  it("place repetido com a mesma Idempotency-Key: 201 com o mesmo pedido e o header idempotent-replayed", async () => {
+    const headers = { "idempotency-key": "k-1" };
+    await sut.place("ana", { cardLast4: "0001" }, headers, spy.reply);
+    const first = spy.body as { id: string };
+    expect(spy.headers).not.toHaveProperty("idempotent-replayed");
+
+    const again = new ReplySpy();
+    await sut.place("ana", { cardLast4: "0001" }, headers, again.reply);
+
+    expect(again.statusCode).toBe(201);
+    expect(again.body).toMatchObject({ id: first.id });
+    expect(again.headers).toMatchObject({ "idempotent-replayed": "true" });
+  });
+
   it("place sem carrinho → 422 (empty_cart)", async () => {
-    await sut.place("bruno", { cardLast4: "0001" }, spy.reply);
+    await sut.place("bruno", { cardLast4: "0001" }, {}, spy.reply);
 
     expect(spy.statusCode).toBe(422);
     expect(spy.body).toMatchObject({ code: "empty_cart" });

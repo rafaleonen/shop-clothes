@@ -19,10 +19,7 @@ import { stockLevel } from "@test/helpers/value-objects";
 import { InMemoryInboxRepository } from "@test/repositories/in-memory-inbox.repository";
 import { InMemoryOrderRepository } from "@test/repositories/in-memory-order.repository";
 import { InMemoryStockRepository } from "@test/repositories/in-memory-stock.repository";
-import {
-  MAX_RELEASE_ATTEMPTS,
-  ReleaseStockOnPaymentFailed,
-} from "./release-stock-on-payment-failed.use-case";
+import { ReleaseStockOnPaymentFailed } from "./release-stock-on-payment-failed.use-case";
 
 const NOW = new Date("2026-12-08T15:00:00Z");
 const CONSUMER = "api.stock-release";
@@ -36,28 +33,17 @@ const stockWith = (reserved: number) =>
     "product-1",
   );
 
-/** Simula outro processo alterando o saldo: os primeiros `conflicts` updates falham. */
+/** Uma escrita sem lock alterou o saldo: o update falha pela version (o que o lock impede). */
 class ConflictingStockRepository extends InMemoryStockRepository {
-  constructor(
-    stockItems: StockItem[],
-    private conflicts: number,
-  ) {
-    super(stockItems);
-  }
-
   override update(
     stockItem: StockItem,
   ): Promise<Either<StockUpdateError, void>> {
-    if (this.conflicts > 0) {
-      this.conflicts--;
-      stockItem.pullMovements(); // como o real: os pendentes são consumidos
-      return Promise.resolve(
-        left(
-          new StockVersionConflictError(stockItem.productId, stockItem.version),
-        ),
-      );
-    }
-    return super.update(stockItem);
+    stockItem.pullMovements(); // como o real: os pendentes são consumidos
+    return Promise.resolve(
+      left(
+        new StockVersionConflictError(stockItem.productId, stockItem.version),
+      ),
+    );
   }
 }
 
@@ -164,32 +150,25 @@ describe("ReleaseStockOnPaymentFailed", () => {
     });
   });
 
-  it("conflito de version: tenta de novo numa transação nova (o rollback desfaz a inbox)", async () => {
-    const stock = new ConflictingStockRepository([stockWith(2)], 1);
-    const { sut, uow } = setup(stock);
+  it("trava os saldos do pedido antes de liberar (lock pessimista)", async () => {
+    const stock = new InMemoryStockRepository([stockWith(2)]);
+    const { sut } = setup(stock);
 
-    const result = await sut.execute(input);
+    expectRight(await sut.execute(input));
 
-    expect(expectRight(result)).toBe("released");
-    expect(stock.items[0]?.reserved.value).toBe(0);
-    expect(uow.rollbacks).toBe(1);
-    expect(uow.commits).toBe(1);
-    expect(inbox.items).toHaveLength(1);
+    expect(stock.locks).toEqual(["product-1"]);
   });
 
-  it(`conflito em todas as ${MAX_RELEASE_ATTEMPTS} tentativas: devolve o conflito, sem registrar na inbox`, async () => {
-    const stock = new ConflictingStockRepository(
-      [stockWith(2)],
-      MAX_RELEASE_ATTEMPTS,
-    );
+  it("conflito de version (escrita sem lock): devolve o conflito sem tentar de novo, com rollback e sem inbox", async () => {
+    const stock = new ConflictingStockRepository([stockWith(2)]);
     const { sut, uow } = setup(stock);
 
     const result = await sut.execute(input);
 
     expect(expectLeft(result)).toBeInstanceOf(StockVersionConflictError);
     expect(stock.items[0]?.reserved.value).toBe(2);
-    expect(uow.rollbacks).toBe(MAX_RELEASE_ATTEMPTS);
-    expect(inbox.items).toEqual([]); // a próxima entrega (retry) processa de novo
+    expect(uow).toMatchObject({ commits: 0, rollbacks: 1 });
+    expect(inbox.items).toEqual([]); // a próxima entrega (retry do consumer) processa de novo
   });
 
   it("pedido inexistente → OrderNotFoundError, sem registrar na inbox", async () => {

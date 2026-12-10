@@ -19,6 +19,16 @@ export const productSchema = z.object({
   updatedAt: z.iso.datetime(),
 });
 
+/**
+ * Produto no catálogo público (os `GET`): o produto mais a disponibilidade. Só "tem ou não tem";
+ * as quantidades ficam no `GET /stock` do painel. Criar e alterar respondem `productSchema`.
+ */
+export const catalogProductSchema = productSchema.extend({
+  inStock: z
+    .boolean()
+    .describe("À venda e com saldo disponível (físico − reservado). Foto do momento: a garantia é a reserva no checkout."),
+});
+
 export const productIdParamsSchema = z.object({ id: z.uuid() });
 
 export const productSkuParamsSchema = z.object({ sku: z.string() });
@@ -44,6 +54,7 @@ export const updateProductBodySchema = z.object({
 });
 
 export type ProductResponse = z.infer<typeof productSchema>;
+export type CatalogProductResponse = z.infer<typeof catalogProductSchema>;
 export type ProductIdParams = z.infer<typeof productIdParamsSchema>;
 export type ProductSkuParams = z.infer<typeof productSkuParamsSchema>;
 export type ListProductsQuery = z.infer<typeof listProductsQuerySchema>;

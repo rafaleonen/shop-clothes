@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { MAX_PAGE_SIZE } from "@/core/pagination";
+import { StockMovementEnum } from "@/domain/enums/stock.enums";
+import { cursorQuerySchema } from "./pagination.schemas";
 
 export const stockSchema = z.object({
   productId: z.uuid(),
@@ -27,7 +29,26 @@ export const stockAdjustmentBodySchema = z.object({
   quantity: z.number().describe("Unidades, inteiro maior que zero."),
 });
 
+export const stockMovementSchema = z.object({
+  id: z.number().int(),
+  type: z.enum(StockMovementEnum).describe("RESERVE, RELEASE e COMMIT vêm de pedidos; ADJUST, do painel."),
+  /** Positivo; só ADJUST pode ser negativo (baixa). */
+  quantity: z.number().int(),
+  /** Pedido que causou o movimento; null nos ajustes. */
+  orderId: z.uuid().nullable(),
+  occurredAt: z.iso.datetime(),
+});
+
+const stockMovementCursorSchema = z.object({
+  occurredAt: z.iso.datetime().transform((iso) => new Date(iso)),
+  id: z.number().int().positive(),
+});
+
+export const listStockMovementsQuerySchema = cursorQuerySchema(stockMovementCursorSchema);
+
 export type StockResponse = z.infer<typeof stockSchema>;
 export type StockProductParams = z.infer<typeof stockProductParamsSchema>;
 export type ListStockQuery = z.infer<typeof listStockQuerySchema>;
+export type StockMovementResponse = z.infer<typeof stockMovementSchema>;
+export type ListStockMovementsQuery = z.infer<typeof listStockMovementsQuerySchema>;
 export type StockAdjustmentBody = z.infer<typeof stockAdjustmentBodySchema>;

@@ -115,6 +115,7 @@ export class DrizzleProductRepository implements ProductRepository {
   ```
 
 - **Lock otimista** (agregado com `version`, ex.: `Order`): `SET version = version + 1 WHERE id = ? AND version = ?` com `.returning()`. Zero linhas → `left(new OrderVersionConflictError(...))`.
+- **Lock pessimista** (estoque): `findBy...ForUpdate` com `.for("update")`, chamado pelo caso de uso dentro da `UnitOfWork`; vários itens com `.orderBy(asc(id)).for("update")`, para todas as transações travarem na mesma ordem. O `update` continua conferindo a `version` (rede de segurança). Por que cada agregado usa um: **Concorrência** no [`docs/ARCHITECTURE.md`](../../../docs/ARCHITECTURE.md).
 - **Raiz + filhos no `create`**: dentro de `this.db.transaction(...)`. Se `this.db` já for uma transação (UnitOfWork), o Drizzle abre um savepoint.
 - Os repositórios **não** gravam eventos de domínio; eles continuam em `entity.pullEvents()` para o caso de uso gravar no outbox, na mesma `UnitOfWork`.
 
@@ -204,5 +205,5 @@ Para casos de uso com `UnitOfWork`, use `InMemoryUnitOfWork` (`test/fakes`): ela
 
 ## Pendências
 
-- **Testes de integração dos repositórios** (Testcontainers com Postgres + migrations do tern, via `@test/helpers/postgres`): existem para todos os repositórios (category, user, refresh-token, product, order, stock, outbox e inbox). Falta o rollback real da `DrizzleUnitOfWork`.
+- **Testes de integração dos repositórios** (Testcontainers com Postgres + migrations do tern, via `@test/helpers/postgres`): existem para todos os repositórios (category, user, refresh-token, product, order, stock, outbox, inbox e idempotency), para o `DrizzleStockMovementReader` e para o `PostgresJobLock`. Falta o rollback real da `DrizzleUnitOfWork`.
 - **Casos de uso que gravam no outbox**: o relay (`PublishOutboxBatch` + `OutboxRelay`) já roda, mas nenhum caso de uso chama `outbox.add` ainda (checkout, transições do pedido).

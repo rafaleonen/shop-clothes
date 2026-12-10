@@ -1,11 +1,13 @@
 import type { FastifyError } from "fastify";
 import { hasZodFastifySchemaValidationErrors } from "fastify-type-provider-zod";
 import type { App } from "@/main/types";
+import { LockTimeoutError } from "@/application/errors/lock-timeout.error";
 import { DomainError } from "@/core/error";
 import { HttpError } from "@/presentation/errors/http-error";
 import {
   handleDomainError,
   handleHttpError,
+  handleLockTimeoutError,
   handleSchemaValidationError,
 } from "@/presentation/errors/error-handler";
 
@@ -14,6 +16,12 @@ export function registerErrors(app: App) {
     // Erro de domínio que escapou (ex.: lançado pelo repositório).
     if (error instanceof DomainError) {
       return handleDomainError(error, reply);
+    }
+
+    // Lock que estourou o lock_timeout: capacidade momentânea, não bug. Loga como aviso.
+    if (error instanceof LockTimeoutError) {
+      request.log.warn({ err: error }, "lock timeout");
+      return handleLockTimeoutError(reply);
     }
 
     // Erro de http que escapou (ex: lançado pela camada http)

@@ -26,7 +26,7 @@ export interface TelemetryOptions {
 }
 
 /** Rotas que não geram trace: probes e a UI de docs só poluiriam o Tempo. */
-const IGNORED_PATHS = ["/health", "/docs", "/openai.json"];
+const IGNORED_PATHS = ["/health", "/docs", "/openapi.json"];
 const isIgnoredPath = (url: string | undefined) =>
   url !== undefined && IGNORED_PATHS.some((p) => url === p || url.startsWith(`${p}/`) || url.startsWith(`${p}?`));
 

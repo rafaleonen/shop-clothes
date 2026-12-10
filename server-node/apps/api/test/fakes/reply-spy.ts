@@ -3,11 +3,13 @@ import type { FastifyReply } from "fastify";
 /**
  * Reply mínimo para testar controllers sem subir o Fastify: guarda o status, o corpo e os
  * cookies do que o controller enviou. Só o que os controllers usam: `status`, `send`,
- * `setCookie` e `clearCookie` (do @fastify/cookie, chamados pelo HttpOnlyCookie).
+ * `header`, `setCookie` e `clearCookie` (do @fastify/cookie, chamados pelo HttpOnlyCookie).
  */
 export class ReplySpy {
   statusCode = 200;
   body: unknown = undefined;
+  /** Headers gravados, por nome. */
+  readonly headers: Record<string, string> = {};
   /** Cookies gravados, por nome (o valor e as opções). */
   readonly cookies = new Map<string, { value: string; options: Record<string, unknown> }>();
   /** Nomes dos cookies apagados. */
@@ -20,6 +22,11 @@ export class ReplySpy {
 
   send(payload?: unknown): this {
     this.body = payload;
+    return this;
+  }
+
+  header(name: string, value: string): this {
+    this.headers[name.toLowerCase()] = value;
     return this;
   }
 

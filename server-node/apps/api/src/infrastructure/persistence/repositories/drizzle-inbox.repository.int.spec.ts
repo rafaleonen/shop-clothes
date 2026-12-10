@@ -166,4 +166,25 @@ describe("DrizzleInboxRepository", () => {
       ).toBe(true);
     });
   });
+
+  describe("deleteProcessedBefore (retenção)", () => {
+    beforeEach(async () => {
+      await repository.register({ messageId: MESSAGE_1, consumer: STOCK_RELEASE, processedAt: T1 });
+      await repository.register({ messageId: MESSAGE_1, consumer: BEST_SELLERS, processedAt: T1 });
+      await repository.register({ messageId: MESSAGE_2, consumer: STOCK_RELEASE, processedAt: T2 });
+    });
+
+    it("apaga os processados antes do corte (pela tupla da PK), em lotes", async () => {
+      expect(await repository.deleteProcessedBefore(T2, 1)).toBe(1);
+      expect(await repository.deleteProcessedBefore(T2, 100)).toBe(1);
+
+      expect(await rows()).toEqual([{ messageId: MESSAGE_2, consumer: STOCK_RELEASE, processedAt: T2 }]);
+    });
+
+    it("depois de apagado, a mesma mensagem volta a ser nova", async () => {
+      await repository.deleteProcessedBefore(T2, 100);
+
+      expect(await repository.register({ messageId: MESSAGE_1, consumer: STOCK_RELEASE, processedAt: T2 })).toBe(true);
+    });
+  });
 });

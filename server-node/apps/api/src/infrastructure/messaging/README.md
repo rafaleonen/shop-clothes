@@ -35,13 +35,13 @@ Duas regras guiam o desenho:
 | Arquivo | O que faz | Quem chama / onde | Por quê |
 | --- | --- | --- | --- |
 | `topology.ts` | Nomes de exchanges, routing keys e headers; `QueueDefinition`; `assertExchanges` e `assertQueueTopology` (fila + `.retry` + `.dlq`) | Publisher e consumer, no `setup` (a cada conexão); cada `consumers/*.consumer.ts` exporta a sua `QueueDefinition` | Um lugar só para o contrato; declarar é idempotente, então quem conecta garante que a topologia existe |
-| `rabbitmq-connection.ts` | `connectRabbitMq`: conexão com reconexão automática; interface `RabbitMqParticipant` | `main/composition-root.ts`, **uma vez**, depois de criar publisher e consumers | Canais morrem com a conexão; o `setup` de cada participante roda a cada (re)conexão e recria canal, topologia e `consume` |
+| `rabbitmq-connection.ts` | `connectRabbitMq`: conexão com reconexão automática; interface `RabbitMqParticipant` | `main/worker/composition-root.ts`, **uma vez**, depois de criar publisher e consumers | Canais morrem com a conexão; o `setup` de cada participante roda a cada (re)conexão e recria canal, topologia e `consume` |
 | `rabbitmq-publisher.ts` | `RabbitMqPublisher`: implementa a porta `EventPublisher` com **publisher confirms** | Criado no composition-root; usado **só** pelo `PublishOutboxBatch` (relay) | `publish` só resolve quando o broker gravou: o relay só marca `published_at` depois disso |
-| `rabbitmq-consumer.ts` | `RabbitMqConsumer`: liga uma fila a um `MessageHandler`; ack manual, prefetch, retry e DLQ; `stop()` para o shutdown | Um por fila, no composition-root; `stop()` em `container.stopConsumers()` | Toda a mecânica de ack/retry/DLQ fica num lugar; os consumers de negócio só traduzem |
+| `rabbitmq-consumer.ts` | `RabbitMqConsumer`: liga uma fila a um `MessageHandler`; ack manual, prefetch, retry e DLQ; `stop()` para o shutdown | Um por fila, no composition-root; `stop()` no `worker.stop()` | Toda a mecânica de ack/retry/DLQ fica num lugar; os consumers de negócio só traduzem |
 | `amqp-message.ts` | Funções **puras**: `toPublishArgs`, `toIncomingMessage`, `retryCountOf`, `toRetryPublishOptions`, `decideOnFailure`, `asError` | Publisher e consumer | Tradução e regra de decisão testadas em unit, sem broker |
 | `incoming-message.ts` | `IncomingMessage` (mensagem sem amqplib), `MessageHandler`, `InvalidMessageError` | Consumers de negócio implementam `MessageHandler` | É o contrato entre a mecânica (RabbitMqConsumer) e a tradução (consumer de negócio) |
 | `consumers/*.consumer.ts` | Um consumer de negócio por finalidade: `QueueDefinition` + schema Zod + chamada do caso de uso + mapeamento de erros | Embrulhado num `RabbitMqConsumer` no composition-root | Fila própria por finalidade: uma falha num não atrasa os outros |
-| `outbox-relay.ts` | `OutboxRelay`: loop de polling que chama `PublishOutboxBatch` | Criado e iniciado (`start()`) no composition-root, depois do `connectRabbitMq`; `stop()` em `container.close()` | Só decide **quando** rodar; a regra do lote está no caso de uso (testável com fakes) |
+| `outbox-relay.ts` | `OutboxRelay`: loop de polling que chama `PublishOutboxBatch` | Criado e iniciado (`start()`) no composition-root, depois do `connectRabbitMq`; `stop()` no `worker.stop()` | Só decide **quando** rodar; a regra do lote está no caso de uso (testável com fakes) |
 | `rabbitmq.int.spec.ts` | Teste de integração com RabbitMQ real (Testcontainers) | `pnpm test:int` | Valida topologia, retry, DLQ e shutdown no broker de verdade |
 
 Fora desta pasta, mas parte do fluxo:
@@ -53,7 +53,7 @@ Fora desta pasta, mas parte do fluxo:
 | `application/ports/inbox.ts` | Porta `InboxRepository` (`register`) |
 | `application/use-cases/outbox/publish-outbox-batch.use-case.ts` | Um lote do relay: claim → publish → markPublished, numa `UnitOfWork` |
 | `infrastructure/persistence/repositories/drizzle-outbox.repository.ts` / `drizzle-inbox.repository.ts` | Adaptadores das tabelas `outbox_messages` / `inbox_messages` |
-| `main/composition-root.ts` | Monta tudo e define a ordem de boot e shutdown |
+| `main/worker/composition-root.ts` | Monta tudo e define a ordem de boot e shutdown |
 
 ## 3. Topologia
 
@@ -227,7 +227,7 @@ O `consumer` da inbox é o nome da fila: a mesma mensagem é processada **uma ve
    - Valide **o payload inteiro** com Zod: um payload fora do contrato indica um publisher com bug, e a mensagem vai para a DLQ.
    - O `orderId` vem do header `aggregate-id` (`message.aggregateId`), não do corpo.
    - Mapeie cada `left` do caso de uso: "nunca vai dar certo" → `InvalidMessageError`; "pode dar certo depois" → `Error`; duplicata → `return`.
-3. **Composition root**: `new RabbitMqConsumer(queueDef, new XConsumer(new XUseCase(...)), consumerOptions, logger)` no array `consumers`. Ele entra sozinho no `connectRabbitMq` e no `stopConsumers`.
+3. **Composition root**: `new RabbitMqConsumer(queueDef, new XConsumer(new XUseCase(...)), consumerOptions, logger)` no array `consumers`. Ele entra sozinho no `connectRabbitMq` e no `worker.stop()`.
 4. **Contrato**: acrescente a fila na tabela "Filas de consumer" de `contracts/events/README.md`.
 5. **Testes**: `<x>.consumer.spec.ts` ao lado (unit, com o caso de uso fake: payload válido, inválido e cada `left`) e o teste do caso de uso (com `InMemoryUnitOfWork`, incluindo a duplicata).
 
@@ -238,25 +238,28 @@ O `consumer` da inbox é o nome da fila: a mesma mensagem é processada **uma ve
 3. No caso de uso que altera o agregado: `outbox.add("<agregado>", entity.pullEvents())` na mesma `UnitOfWork`.
 4. Nada muda no relay nem no publisher: o `type` gravado no outbox já é a routing key.
 
-## 10. Ciclo de vida (`main/composition-root.ts` e `main/server.ts`)
+## 10. Ciclo de vida (`main/worker/composition-root.ts` e `main/worker/worker.ts`)
 
-**Boot** (dentro de `createContainer`):
+Tudo do RabbitMQ roda no **worker** (`pnpm dev:worker`, `node dist/worker.js`), não no processo HTTP: a api só grava no outbox e nem conecta no broker.
 
-1. Postgres (`ping`) e Redis (`connect`): os consumers dependem deles.
+**Boot** (dentro de `createWorker`):
+
+1. Postgres (`ping`) e Redis (`connect`), em `createSharedResources`: os consumers dependem deles.
 2. Publisher e consumers são **criados** (ainda sem conexão).
 3. `connectRabbitMq({ participants: [publisher, ...consumers] })`: conecta e roda o `setup` de todos (declara a topologia e começa a consumir).
-4. `outboxRelay.start()`: só depois do publisher pronto.
+4. `outboxRelay.start()` (só depois do publisher pronto) e a retenção (`PeriodicJob`).
 
-Se o broker não estiver no ar, o passo 3 falha depois de 5 tentativas e a api não sobe. Isso é proposital.
+Se o broker não estiver no ar, o passo 3 falha depois de 5 tentativas e o worker não sobe. Isso é proposital. A api sobe mesmo assim: os eventos esperam no outbox até o worker voltar.
 
-**Shutdown** (`server.ts`, em `SIGINT`/`SIGTERM`), nesta ordem:
+**Shutdown** (`worker.ts`, em `SIGINT`/`SIGTERM`, via `worker.stop()`), nesta ordem:
 
 | Passo | Chamada | Por quê |
 | --- | --- | --- |
-| 1 | `container.stopConsumers()` → `RabbitMqConsumer.stop()` | Cancela o `consume` (nada novo chega), **espera as mensagens em processamento** (ack/nack) e fecha o canal. O que não foi entregue fica na fila para a próxima instância |
-| 2 | `app.close()` | Para de aceitar requisições e espera as em andamento (que podem gravar no outbox) |
-| 3 | `container.close()` → `outboxRelay.stop()` | Acorda o relay se estiver dormindo e espera o lote em andamento (commit ou rollback). Precisa do pg e do rabbit abertos |
-| 4 | `database.close()`, `rabbit.close()`, `redis.quit()` | Fecha as conexões depois que ninguém mais as usa |
+| 1 | `RabbitMqConsumer.stop()` (todos) | Cancela o `consume` (nada novo chega), **espera as mensagens em processamento** (ack/nack) e fecha o canal. O que não foi entregue fica na fila para a próxima instância |
+| 2 | `outboxRelay.stop()` e o `stop()` da retenção | Acordam o loop se estiver dormindo e esperam o lote em andamento (commit ou rollback). O relay precisa do pg e do rabbit abertos |
+| 3 | `rabbit.close()`, depois Postgres e Redis (`shared.close()`) | Fecha as conexões depois que ninguém mais as usa |
+
+O que as últimas requisições da api gravaram no outbox sai no próximo lote de qualquer worker; nada se perde se o worker parar antes.
 
 ## 11. Configuração (`infrastructure/config/env.ts`)
 

@@ -12,6 +12,10 @@ const envSchema = z.object({
   CORS_ORIGINS: z.string().default("*"), // lista separada por vírgula
   REDIS_URL: z.url().default("redis://localhost:6379"),
   POSTGRES_URL: z.url().default("postgres://app:app@localhost:5432/shop"),
+  // Espera máxima por um lock de linha (ex.: o FOR UPDATE do estoque no checkout). Estourou:
+  // rollback e 503 com Retry-After. 2 s dá folga para a fila no produto mais vendido sem prender
+  // conexões do pool; 0 desliga (espera para sempre, o padrão do Postgres).
+  POSTGRES_LOCK_TIMEOUT_MS: z.coerce.number().int().nonnegative().default(2000),
   CART_TTL_SECONDS: z.coerce
     .number()
     .int()
@@ -40,6 +44,14 @@ const envSchema = z.object({
   // Relay do outbox: espera entre lotes quando não há pendentes, e o tamanho de cada lote.
   OUTBOX_RELAY_INTERVAL_MS: z.coerce.number().int().positive().default(1000),
   OUTBOX_RELAY_BATCH_SIZE: z.coerce.number().int().positive().default(100),
+  // Retenção das tabelas técnicas (rotina PurgeExpiredRecords, a cada RETENTION_PURGE_INTERVAL_MS).
+  // A inbox precisa durar mais que a janela de reentrega (retries + reprocessar a DLQ); a
+  // idempotency key, o tempo em que um cliente ainda repete a requisição (24 h, como o Stripe).
+  RETENTION_PURGE_INTERVAL_MS: z.coerce.number().int().positive().default(60 * 60 * 1000), // 1 h
+  RETENTION_PURGE_BATCH_SIZE: z.coerce.number().int().positive().default(1000),
+  OUTBOX_RETENTION_HOURS: z.coerce.number().int().positive().default(7 * 24),
+  INBOX_RETENTION_HOURS: z.coerce.number().int().positive().default(7 * 24),
+  IDEMPOTENCY_KEY_RETENTION_HOURS: z.coerce.number().int().positive().default(24),
 });
 
 export type Config = z.infer<typeof envSchema>;

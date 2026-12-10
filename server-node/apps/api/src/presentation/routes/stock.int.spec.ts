@@ -109,9 +109,47 @@ describe("rotas de estoque", () => {
     });
   });
 
+  describe("GET /stock/:productId/movements", () => {
+    const movements = (query = "", productId = SHIRT) =>
+      app.inject({ method: "GET", url: `/stock/${productId}/movements${query}`, headers: ADMIN });
+
+    it("extrato do mais recente para o mais antigo, paginado pelo cursor", async () => {
+      await adjust("restock", 5);
+      await adjust("write-off", 2);
+      await adjust("restock", 1, PANTS); // outro produto: fora do extrato
+
+      const first = await movements("?pageSize=1");
+      expect(first.statusCode).toBe(200);
+      const body = first.json<{ items: unknown[]; nextCursor: string }>();
+      expect(body).toMatchObject({
+        pageSize: 1,
+        items: [{ id: 2, type: "ADJUST", quantity: -2, orderId: null, occurredAt: "2026-01-01T10:00:00.000Z" }],
+      });
+
+      const second = await movements(`?pageSize=1&cursor=${body.nextCursor}`);
+      expect(second.json()).toMatchObject({
+        items: [{ id: 1, type: "ADJUST", quantity: 5 }],
+        nextCursor: null,
+      });
+    });
+
+    it("sem movimentos → página vazia; sem estoque → 404; cursor adulterado → 400", async () => {
+      expect((await movements()).json()).toEqual({ items: [], pageSize: 10, nextCursor: null });
+
+      const missing = await movements("", MISSING);
+      expect(missing.statusCode).toBe(404);
+      expect(missing.json()).toMatchObject({ code: "stock_not_found" });
+
+      const bad = await movements("?cursor=abc");
+      expect(bad.statusCode).toBe(400);
+      expect(bad.json()).toMatchObject({ code: "VALIDATION_ERROR", location: "querystring" });
+    });
+  });
+
   it.each([
     ["GET", `/stock/${SHIRT}`],
     ["GET", `/stock?productIds=${SHIRT}`],
+    ["GET", `/stock/${SHIRT}/movements`],
     ["POST", `/stock/${SHIRT}/restock`],
     ["POST", `/stock/${SHIRT}/write-off`],
   ] as const)("%s %s sem token ou com token da loja → 401", async (method, url) => {

@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { left, type Either } from "@/core/either";
+import { IdempotencyKeyReusedError } from "@/application/errors/idempotency.errors";
+import type { IdempotencyKeyRef, IdempotencyRecord } from "@/application/ports/idempotency";
 import type { StockItem } from "@/domain/entities/stock-item.entity";
 import { OrderStatusEnum } from "@/domain/enums/order.enums";
 import { EmptyCartError } from "@/domain/errors/cart.errors";
@@ -16,41 +18,52 @@ import type { StockUpdateError } from "@/domain/repositories/stock.repository";
 import { OrderPricingService } from "@/domain/services/order-pricing.service";
 import { StockAllocationService } from "@/domain/services/stock-allocation.service";
 import { makeCart, makeCartLines } from "@test/factories/make-cart";
+import { makeOrder } from "@test/factories/make-order";
 import { makeProduct } from "@test/factories/make-product";
 import { makeStockItem } from "@test/factories/make-stock-item";
 import { FixedClock } from "@test/fakes/fixed-clock";
 import { InMemoryUnitOfWork } from "@test/fakes/in-memory-unit-of-work";
 import { SequentialIdGenerator } from "@test/fakes/sequential-id-generator";
 import { expectLeft, expectRight } from "@test/helpers/either";
-import { money, productName, sku, stockLevel } from "@test/helpers/value-objects";
+import { cardLast4, money, productName, sku, stockLevel } from "@test/helpers/value-objects";
 import { InMemoryCartRepository } from "@test/repositories/in-memory-cart.repository";
+import { InMemoryIdempotencyRepository } from "@test/repositories/in-memory-idempotency.repository";
 import { InMemoryOrderRepository } from "@test/repositories/in-memory-order.repository";
 import { InMemoryOutboxRepository } from "@test/repositories/in-memory-outbox.repository";
 import { InMemoryProductRepository } from "@test/repositories/in-memory-product.repository";
 import { InMemoryStockRepository } from "@test/repositories/in-memory-stock.repository";
-import { MAX_PLACE_ORDER_ATTEMPTS, PlaceOrder } from "./place-order.use-case";
+import { PLACE_ORDER_SCOPE, PlaceOrder } from "./place-order.use-case";
 
 const NOW = new Date("2026-01-01T10:00:00Z");
 const USER = "user-1";
+const KEY = "checkout-abc";
 
-/** Simula outros checkouts alterando o saldo: os primeiros `conflicts` updates falham. */
+/** Uma escrita sem lock alterou o saldo: o update falha pela version (o que o lock impede). */
 class ConflictingStockRepository extends InMemoryStockRepository {
-  constructor(
-    stockItems: StockItem[],
-    private conflicts: number,
-  ) {
-    super(stockItems);
-  }
-
   override update(stockItem: StockItem): Promise<Either<StockUpdateError, void>> {
-    if (this.conflicts > 0) {
-      this.conflicts--;
-      stockItem.pullMovements(); // como o real: os pendentes são consumidos
-      return Promise.resolve(
-        left(new StockVersionConflictError(stockItem.productId, stockItem.version)),
-      );
+    stockItem.pullMovements();
+    return Promise.resolve(left(new StockVersionConflictError(stockItem.productId, stockItem.version)));
+  }
+}
+
+/**
+ * Simula a corrida: na checagem antes da transação a chave ainda não existe (a outra requisição
+ * não terminou); quando esta tenta registrar, a outra já commitou o pedido.
+ */
+class RacingIdempotencyRepository extends InMemoryIdempotencyRepository {
+  private hidden = true;
+  constructor(private readonly winner: IdempotencyRecord) {
+    super([winner]);
+  }
+  override find(ref: IdempotencyKeyRef) {
+    if (this.hidden) {
+      this.hidden = false;
+      return Promise.resolve(null);
     }
-    return super.update(stockItem);
+    return super.find(ref);
+  }
+  get winnerOrderId() {
+    return this.winner.resourceId;
   }
 }
 
@@ -60,36 +73,44 @@ describe("PlaceOrder", () => {
   let orders: InMemoryOrderRepository;
   let outbox: InMemoryOutboxRepository;
   let stock: InMemoryStockRepository;
+  let idempotencyKeys: InMemoryIdempotencyRepository;
   let uow: InMemoryUnitOfWork;
 
-  const makeSut = (stockRepository: InMemoryStockRepository = stock) => {
-    uow = new InMemoryUnitOfWork({ products, orders, outbox, stock: stockRepository });
-    return new PlaceOrder(
+  const makeSut = () => {
+    uow = new InMemoryUnitOfWork({ products, orders, outbox, stock, idempotencyKeys });
+    return new PlaceOrder({
       carts,
       products,
-      uow,
-      new OrderPricingService(),
-      new StockAllocationService(),
-      new SequentialIdGenerator(),
-      new FixedClock(NOW),
-    );
+      orders,
+      idempotencyKeys,
+      unitOfWork: uow,
+      pricing: new OrderPricingService(),
+      allocation: new StockAllocationService(),
+      idGenerator: new SequentialIdGenerator(),
+      clock: new FixedClock(NOW),
+    });
   };
 
-  const place = (cardLast4 = "0001") => makeSut().execute({ userId: USER, cardLast4 });
+  const place = (input: { cardLast4?: string; idempotencyKey?: string } = {}) =>
+    makeSut().execute({ userId: USER, cardLast4: "0001", ...input });
 
   /** Nada foi gravado e o carrinho continua lá. */
   const expectNothingChanged = async () => {
     expect(orders.items).toEqual([]);
     expect(outbox.items).toEqual([]);
     expect(stock.movements).toEqual([]);
+    expect(idempotencyKeys.items).toEqual([]);
     expect(await carts.findByUserId(USER)).not.toBeNull();
   };
 
-  beforeEach(() => {
-    // Carrinho: 2× product-1 (4990) e 1× product-2 (15990).
-    carts = new InMemoryCartRepository([
-      makeCart({ lines: makeCartLines([["product-1", 2], ["product-2", 1]]) }, USER),
+  const freshCart = () =>
+    new InMemoryCartRepository([
+      makeCart({ lines: makeCartLines([["product-2", 1], ["product-1", 2]]) }, USER),
     ]);
+
+  beforeEach(() => {
+    // Carrinho: 1× product-2 (15990) e 2× product-1 (4990), fora da ordem de product_id.
+    carts = freshCart();
     products = new InMemoryProductRepository([
       makeProduct({}, "product-1"),
       makeProduct(
@@ -103,19 +124,21 @@ describe("PlaceOrder", () => {
       makeStockItem({}, "product-1"),
       makeStockItem({ onHand: stockLevel(1) }, "product-2"), // a última unidade
     ]);
+    idempotencyKeys = new InMemoryIdempotencyRepository();
   });
 
   it("cria o pedido pendente com o preço copiado, reserva o estoque, grava o evento e esvazia o carrinho", async () => {
-    const order = expectRight(await place());
+    const { order, replayed } = expectRight(await place());
 
+    expect(replayed).toBe(false);
     expect(order.status).toBe(OrderStatusEnum.Pending);
     expect(order.userId).toBe(USER);
     expect(order.cardLast4.value).toBe("0001");
     expect(order.placedAt).toEqual(NOW);
     expect(order.total.cents).toBe(2 * 4990 + 15990);
     expect(order.items.map((i) => [i.sku.value, i.unitPrice.cents, i.quantity.value])).toEqual([
-      ["CAM-001", 4990, 2],
       ["CAL-001", 15990, 1],
+      ["CAM-001", 4990, 2],
     ]);
 
     expect(orders.items.map((o) => o.id)).toEqual([order.id]);
@@ -131,14 +154,14 @@ describe("PlaceOrder", () => {
     expect(uow).toMatchObject({ commits: 1, rollbacks: 0 });
   });
 
-  it("o preço mudar depois não altera o pedido (snapshot)", async () => {
-    const order = expectRight(await place());
+  it("trava os saldos antes de reservar (lock pessimista), em ordem de product_id", async () => {
+    expectRight(await place());
 
-    expect((await orders.findById(order.id))?.items[0]?.unitPrice.cents).toBe(4990);
+    expect(stock.locks).toEqual(["product-1", "product-2"]);
   });
 
   it("cartão com formato inválido → InvalidValueError, sem ler o carrinho", async () => {
-    const error = expectLeft(await place("12"));
+    const error = expectLeft(await place({ cardLast4: "12" }));
 
     expect(error).toBeInstanceOf(InvalidValueError);
     expect(error).toMatchObject({ field: "CardLast4" });
@@ -169,13 +192,13 @@ describe("PlaceOrder", () => {
     await expectNothingChanged();
   });
 
-  it("estoque insuficiente num item → nada é gravado nem reservado", async () => {
+  it("estoque insuficiente num item → nada é gravado nem reservado (nem a chave)", async () => {
     stock = new InMemoryStockRepository([
       makeStockItem({}, "product-1"),
       makeStockItem({ onHand: stockLevel(0) }, "product-2"),
     ]);
 
-    const error = expectLeft(await place());
+    const error = expectLeft(await place({ idempotencyKey: KEY }));
 
     expect(error).toBeInstanceOf(InsufficientStockError);
     expect(error).toMatchObject({ productId: "product-2", requested: 1, available: 0 });
@@ -184,28 +207,92 @@ describe("PlaceOrder", () => {
     expect(uow).toMatchObject({ commits: 0, rollbacks: 1 });
   });
 
-  it("conflito de versão no estoque: tenta de novo e conclui", async () => {
-    const conflicting = new ConflictingStockRepository(stock.items, 1);
-    stock = conflicting;
+  it("conflito de version (escrita sem lock): devolve o erro sem tentar de novo, sem gravar", async () => {
+    stock = new ConflictingStockRepository(stock.items);
 
-    const order = expectRight(await makeSut(conflicting).execute({ userId: USER, cardLast4: "0001" }));
-
-    expect(orders.items.map((o) => o.id)).toEqual([order.id]);
-    expect(outbox.items).toHaveLength(1);
-    expect(conflicting.items.map((s) => s.reserved.value)).toEqual([2, 1]);
-    expect(uow).toMatchObject({ commits: 1, rollbacks: 1 });
+    expect(expectLeft(await place())).toBeInstanceOf(StockVersionConflictError);
+    await expectNothingChanged();
+    expect(uow).toMatchObject({ commits: 0, rollbacks: 1 });
   });
 
-  it(`conflito em todas as ${MAX_PLACE_ORDER_ATTEMPTS} tentativas → StockVersionConflictError, sem gravar`, async () => {
-    const conflicting = new ConflictingStockRepository(stock.items, MAX_PLACE_ORDER_ATTEMPTS);
-    stock = conflicting;
+  describe("Idempotency-Key", () => {
+    it("registra a chave na transação do pedido, apontando para ele", async () => {
+      const { order } = expectRight(await place({ idempotencyKey: KEY }));
 
-    const error = expectLeft(
-      await makeSut(conflicting).execute({ userId: USER, cardLast4: "0001" }),
-    );
+      expect(idempotencyKeys.items).toEqual([
+        {
+          userId: USER,
+          scope: PLACE_ORDER_SCOPE,
+          key: KEY,
+          fingerprint: "cardLast4=0001",
+          resourceId: order.id,
+          createdAt: NOW,
+        },
+      ]);
+    });
 
-    expect(error).toBeInstanceOf(StockVersionConflictError);
-    await expectNothingChanged();
-    expect(uow).toMatchObject({ commits: 0, rollbacks: MAX_PLACE_ORDER_ATTEMPTS });
+    it("repetir com a mesma chave devolve o mesmo pedido, sem criar outro (o carrinho já foi apagado)", async () => {
+      const first = expectRight(await place({ idempotencyKey: KEY }));
+
+      const again = expectRight(await place({ idempotencyKey: KEY }));
+
+      expect(again).toMatchObject({ replayed: true });
+      expect(again.order.id).toBe(first.order.id);
+      expect(orders.items).toHaveLength(1);
+      expect(outbox.items).toHaveLength(1);
+      expect(stock.items.map((s) => s.reserved.value)).toEqual([2, 1]);
+    });
+
+    it("a repetição vale mesmo com um carrinho novo: a chave identifica a tentativa de checkout", async () => {
+      const first = expectRight(await place({ idempotencyKey: KEY }));
+      carts = freshCart();
+
+      expect(expectRight(await place({ idempotencyKey: KEY })).order.id).toBe(first.order.id);
+      expect(orders.items).toHaveLength(1);
+    });
+
+    it("mesma chave com outro cartão → IdempotencyKeyReusedError, sem criar pedido", async () => {
+      expectRight(await place({ idempotencyKey: KEY }));
+      carts = freshCart();
+
+      expect(expectLeft(await place({ idempotencyKey: KEY, cardLast4: "0002" }))).toBeInstanceOf(
+        IdempotencyKeyReusedError,
+      );
+      expect(orders.items).toHaveLength(1);
+    });
+
+    it("a chave é por usuário: outro usuário com a mesma chave faz o próprio pedido", async () => {
+      expectRight(await place({ idempotencyKey: KEY }));
+      carts = new InMemoryCartRepository([makeCart({ lines: makeCartLines([["product-1", 1]]) }, "user-2")]);
+
+      const other = expectRight(
+        await makeSut().execute({ userId: "user-2", cardLast4: "0001", idempotencyKey: KEY }),
+      );
+
+      expect(other.replayed).toBe(false);
+      expect(orders.items).toHaveLength(2);
+    });
+
+    it("corrida: a outra requisição com a mesma chave commitou primeiro → devolve o pedido dela", async () => {
+      const winner = makeOrder({ userId: USER, cardLast4: cardLast4("0001") }, "winner-order");
+      orders = new InMemoryOrderRepository([winner]);
+      const racing = new RacingIdempotencyRepository({
+        userId: USER,
+        scope: PLACE_ORDER_SCOPE,
+        key: KEY,
+        fingerprint: "cardLast4=0001",
+        resourceId: winner.id,
+        createdAt: NOW,
+      });
+      idempotencyKeys = racing;
+
+      const result = expectRight(await place({ idempotencyKey: KEY }));
+
+      expect(result).toMatchObject({ replayed: true });
+      expect(result.order.id).toBe(racing.winnerOrderId);
+      expect(orders.items.map((o) => o.id)).toEqual(["winner-order"]); // não criou outro
+      expect(stock.movements).toEqual([]); // nem reservou
+      expect(stock.locks).toEqual([]); // saiu antes de travar o estoque
+    });
   });
 });

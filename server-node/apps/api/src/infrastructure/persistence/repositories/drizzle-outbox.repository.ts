@@ -1,4 +1,4 @@
-import { and, asc, inArray, isNull } from "drizzle-orm";
+import { and, asc, inArray, isNotNull, isNull, lt } from "drizzle-orm";
 import type { DomainEvent } from "@/core/domain-event";
 import type {
   OutboxMessage,
@@ -60,5 +60,27 @@ export class DrizzleOutboxRepository implements OutboxRepository {
           isNull(outboxMessages.publishedAt), // mantém a data da primeira publicação
         ),
       );
+  }
+
+  async deletePublishedBefore(cutoff: Date, limit: number): Promise<number> {
+    // Em lote (DELETE não aceita LIMIT): a subquery escolhe as linhas pelo índice parcial das
+    // publicadas. SKIP LOCKED: o que outra transação estiver mexendo fica para o próximo lote.
+    const batch = this.db
+      .select({ id: outboxMessages.id })
+      .from(outboxMessages)
+      .where(
+        and(
+          isNotNull(outboxMessages.publishedAt),
+          lt(outboxMessages.publishedAt, cutoff.toISOString()),
+        ),
+      )
+      .limit(limit)
+      .for("update", { skipLocked: true });
+
+    const deleted = await this.db
+      .delete(outboxMessages)
+      .where(inArray(outboxMessages.id, batch))
+      .returning({ id: outboxMessages.id });
+    return deleted.length;
   }
 }

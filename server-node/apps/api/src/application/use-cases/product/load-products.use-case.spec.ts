@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { makeProduct } from "@test/factories/make-product";
-import { productName, sku } from "@test/helpers/value-objects";
+import { makeStockItem } from "@test/factories/make-stock-item";
+import { productName, sku, stockLevel } from "@test/helpers/value-objects";
+import { InMemoryStockRepository } from "@test/repositories/in-memory-stock.repository";
 import { InMemoryProductRepository } from "@test/repositories/in-memory-product.repository";
 import { LoadProducts } from "./load-products.use-case";
 
@@ -18,16 +20,34 @@ const products = () =>
     ),
   ]);
 
-const ids = (page: { items: readonly { id: string }[] }) => page.items.map((p) => p.id);
+const ids = (page: { items: readonly { product: { id: string } }[] }) =>
+  page.items.map((p) => p.product.id);
+
+// Só a camiseta tem saldo; a calça tem linha zerada e a bermuda nem tem linha.
+const stock = () =>
+  new InMemoryStockRepository([
+    makeStockItem({}, "camiseta"),
+    makeStockItem({ onHand: stockLevel(0) }, "calca"),
+  ]);
 
 describe("LoadProducts", () => {
-  const sut = new LoadProducts(products());
+  const sut = new LoadProducts(products(), stock());
 
   it("padrão: só os ativos, ordenados por nome, sem próxima página", async () => {
     const page = await sut.execute();
 
     expect(ids(page)).toEqual(["bermuda", "calca", "camiseta"]);
     expect(page.nextCursor).toBeNull();
+  });
+
+  it("cada item vem com a disponibilidade", async () => {
+    const page = await sut.execute();
+
+    expect(page.items.map((p) => [p.product.id, p.inStock])).toEqual([
+      ["bermuda", false],
+      ["calca", false],
+      ["camiseta", true],
+    ]);
   });
 
   it("segue o cursor (nome, id) até a última página", async () => {

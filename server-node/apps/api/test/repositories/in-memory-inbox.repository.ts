@@ -3,6 +3,7 @@ import type {
   InboxRepository,
 } from "@/application/ports/inbox";
 import type { Rollbackable } from "@test/fakes/in-memory-unit-of-work";
+import { deleteWhere } from "./delete-where";
 
 /**
  * InboxRepository em memória, com o mesmo comportamento do Drizzle: a chave é
@@ -28,6 +29,10 @@ export class InMemoryInboxRepository implements InboxRepository, Rollbackable {
 
     this.rows.set(key, { ...message });
     return Promise.resolve(true);
+  }
+
+  deleteProcessedBefore(cutoff: Date, limit: number): Promise<number> {
+    return Promise.resolve(deleteWhere(this.rows, limit, (m) => m.processedAt < cutoff));
   }
 
   snapshot(): () => void {

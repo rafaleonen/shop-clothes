@@ -60,8 +60,23 @@ export const placeOrderBodySchema = z.object({
     .describe("Os 4 últimos dígitos do cartão. No simulador: 0001 aprova, 0002 recusa, 0003 instável, 0004 fora do ar."),
 });
 
+/**
+ * `Idempotency-Key`: opcional, mas o web deve mandar uma por tentativa de checkout (um UUID gerado
+ * quando o usuário abre a tela de pagamento, reenviado nos retries). `looseObject`: os demais
+ * headers (authorization, cookie...) passam intactos.
+ */
+export const placeOrderHeadersSchema = z.looseObject({
+  "idempotency-key": z
+    .string()
+    .min(1)
+    .max(255)
+    .optional()
+    .describe("Repetir o checkout com a mesma chave devolve o mesmo pedido, sem criar outro."),
+});
+
 export type OrderResponse = z.infer<typeof orderSchema>;
 export type OrderIdParams = z.infer<typeof orderIdParamsSchema>;
 export type ListMyOrdersQuery = z.infer<typeof listMyOrdersQuerySchema>;
 export type ListOrdersQuery = z.infer<typeof listOrdersQuerySchema>;
 export type PlaceOrderBody = z.infer<typeof placeOrderBodySchema>;
+export type PlaceOrderHeaders = z.infer<typeof placeOrderHeadersSchema>;

@@ -27,7 +27,8 @@ export function registerDocs(app: App) {
     transform: jsonSchemaTransform, // converte os schemas Zod das rotas em JSON Schema/OpenAPI
   });
 
-  app.get("/openai.json", () => app.swagger());
+  // A própria spec, para o web gerar o cliente; fora do documento (`hide`).
+  app.get("/openapi.json", { schema: { hide: true } }, () => app.swagger());
 
   app.register(scalar, {
     routePrefix: "/docs",

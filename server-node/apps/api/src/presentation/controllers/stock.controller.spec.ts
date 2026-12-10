@@ -4,7 +4,10 @@ import { LoadStockByProducts } from "@/application/use-cases/stock/load-stock-by
 import { RestockProduct } from "@/application/use-cases/stock/restock-product.use-case";
 import { WriteOffStock } from "@/application/use-cases/stock/write-off-stock.use-case";
 import { makeStockItem } from "@test/factories/make-stock-item";
+import { LoadStockMovements } from "@/application/use-cases/stock/load-stock-movements.use-case";
+import { InMemoryStockMovementReader } from "@test/repositories/in-memory-stock-movement.reader";
 import { FixedClock } from "@test/fakes/fixed-clock";
+import { InMemoryUnitOfWork } from "@test/fakes/in-memory-unit-of-work";
 import { ReplySpy } from "@test/fakes/reply-spy";
 import { stockLevel } from "@test/helpers/value-objects";
 import { InMemoryStockRepository } from "@test/repositories/in-memory-stock.repository";
@@ -18,13 +21,15 @@ describe("StockController", () => {
     const stock = new InMemoryStockRepository([
       makeStockItem({ onHand: stockLevel(10), reserved: stockLevel(3) }, "p1"),
     ]);
+    const uow = new InMemoryUnitOfWork({ stock });
     const clock = new FixedClock();
     spy = new ReplySpy();
     sut = new StockController({
       findByProduct: new LoadStockByProduct(stock),
       findByProducts: new LoadStockByProducts(stock),
-      restock: new RestockProduct(stock, clock),
-      writeOff: new WriteOffStock(stock, clock),
+      movements: new LoadStockMovements(stock, new InMemoryStockMovementReader(stock)),
+      restock: new RestockProduct(uow, clock),
+      writeOff: new WriteOffStock(uow, clock),
     });
   });
 
@@ -64,5 +69,26 @@ describe("StockController", () => {
 
   it("list: na ordem pedida", async () => {
     expect((await sut.list({ productIds: ["nope", "p1"] })).map((s) => s.productId)).toEqual(["p1"]);
+  });
+
+  it("movements: a página do extrato, apresentada (datas ISO, cursor opaco)", async () => {
+    await sut.restock({ productId: "p1" }, { quantity: 5 }, spy.reply);
+    await sut.writeOff({ productId: "p1" }, { quantity: 2 }, spy.reply);
+
+    const page = await sut.movements({ productId: "p1" }, { pageSize: 1 }, spy.reply);
+
+    expect(page).toMatchObject({
+      pageSize: 1,
+      items: [{ id: 2, type: "ADJUST", quantity: -2, orderId: null, occurredAt: "2026-01-01T10:00:00.000Z" }],
+    });
+    expect(page).toHaveProperty("nextCursor");
+    expect(page).not.toHaveProperty("nextCursor", null); // há o movimento 1 na próxima página
+  });
+
+  it("movements sem estoque → 404 (stock_not_found)", async () => {
+    await sut.movements({ productId: "nope" }, { pageSize: 10 }, spy.reply);
+
+    expect(spy.statusCode).toBe(404);
+    expect(spy.body).toMatchObject({ code: "stock_not_found" });
   });
 });

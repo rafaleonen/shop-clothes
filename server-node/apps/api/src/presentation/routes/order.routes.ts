@@ -4,6 +4,7 @@ import { requireAuth, type AuthenticateHook } from "@/presentation/plugins/authe
 import { pageSchema } from "@/presentation/schemas/pagination.schemas";
 import {
   errorResponseSchema,
+  lockTimeoutResponseSchema,
   validationErrorResponseSchema,
 } from "@/presentation/schemas/error.schemas";
 import {
@@ -12,6 +13,7 @@ import {
   orderIdParamsSchema,
   orderSchema,
   placeOrderBodySchema,
+  placeOrderHeadersSchema,
 } from "@/presentation/schemas/order.schemas";
 
 export interface OrderRoutesOptions {
@@ -45,6 +47,7 @@ export const orderRoutes: FastifyPluginAsyncZod<OrderRoutesOptions> = async (
         ...bearer,
         tags,
         summary: "Checkout: o carrinho vira um pedido pendente e o estoque é reservado",
+        headers: placeOrderHeadersSchema,
         body: placeOrderBodySchema,
         response: {
           201: orderSchema,
@@ -52,11 +55,15 @@ export const orderRoutes: FastifyPluginAsyncZod<OrderRoutesOptions> = async (
           401: errorResponseSchema,
           404: errorResponseSchema.describe("Produto do carrinho não existe mais"),
           409: errorResponseSchema.describe("Produto fora de venda ou sem estoque"),
-          422: errorResponseSchema.describe("Carrinho vazio ou cartão inválido"),
+          422: errorResponseSchema.describe(
+            "Carrinho vazio, cartão inválido ou Idempotency-Key reusada com outro cartão",
+          ),
+          503: lockTimeoutResponseSchema,
         },
       },
     },
-    (request, reply) => controller.place(requireAuth(request).sub, request.body, reply),
+    (request, reply) =>
+      controller.place(requireAuth(request).sub, request.body, request.headers, reply),
   );
 
   app.get(

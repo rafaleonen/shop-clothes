@@ -5,7 +5,7 @@ import type { UnitOfWork } from "@/application/ports/unit-of-work";
 import { OrderNotFoundError } from "@/domain/errors/order.errors";
 import {
   StockMovementAlreadyRecordedError,
-  StockVersionConflictError,
+  type StockVersionConflictError,
   type InvalidStockOperationError,
 } from "@/domain/errors/stock.errors";
 import type { StockAllocationService } from "@/domain/services/stock-allocation.service";
@@ -27,12 +27,6 @@ export type ReleaseStockOnPaymentFailedError =
   | StockVersionConflictError;
 
 /**
- * Tentativas seguidas quando outro processo altera o mesmo saldo entre a leitura e a escrita
- * (lock otimista). Cada tentativa recarrega o estoque numa transação nova.
- */
-export const MAX_RELEASE_ATTEMPTS = 3;
-
-/**
  * Compensação da saga: o pagamento foi recusado, então as reservas do pedido voltam ao disponível.
  *
  * Idempotente (a entrega é at-least-once) pela inbox: o registro (eventId, consumer) é gravado
@@ -41,6 +35,10 @@ export const MAX_RELEASE_ATTEMPTS = 3;
  *
  * A unique dos movimentos (pedido, produto, tipo) continua como última barreira: um segundo
  * evento *diferente* para o mesmo pedido (bug no publisher) não libera o estoque duas vezes.
+ *
+ * Os saldos são travados (lock pessimista, como no checkout): a liberação faz fila com os
+ * checkouts dos mesmos produtos em vez de disputar a `version`. Um conflito de version só vem de
+ * uma escrita sem lock (bug); ele volta como `left` e o retry do consumer processa de novo.
  */
 export class ReleaseStockOnPaymentFailed {
   constructor(
@@ -55,39 +53,26 @@ export class ReleaseStockOnPaymentFailed {
   ): Promise<Either<ReleaseStockOnPaymentFailedError, ReleaseStockOutcome>> {
     const ctx = { eventId: input.eventId, orderId: input.orderId };
 
-    for (let attempt = 1; ; attempt++) {
-      const result = await this.releaseOnce(input);
+    const result = await this.releaseOnce(input);
 
-      if (result.isRight()) {
-        if (result.value === "released") {
-          this.logger.info("stock.released", ctx);
-        } else {
-          this.logger.debug("stock.release_duplicate_ignored", ctx);
-        }
-        return result;
+    if (result.isRight()) {
+      if (result.value === "released") {
+        this.logger.info("stock.released", ctx);
+      } else {
+        this.logger.debug("stock.release_duplicate_ignored", ctx);
       }
-
-      const error = result.value;
-      // Outro evento já liberou este pedido: o trabalho está feito (e a transação foi desfeita).
-      if (error instanceof StockMovementAlreadyRecordedError) {
-        this.logger.warn("stock.release_already_recorded", ctx);
-        return right("already_released");
-      }
-      if (
-        error instanceof StockVersionConflictError &&
-        attempt < MAX_RELEASE_ATTEMPTS
-      ) {
-        this.logger.debug("stock.release_version_conflict", {
-          ...ctx,
-          attempt,
-        });
-        continue;
-      }
-      return left(error);
+      return result;
     }
+
+    // Outro evento já liberou este pedido: o trabalho está feito (e a transação foi desfeita).
+    if (result.value instanceof StockMovementAlreadyRecordedError) {
+      this.logger.warn("stock.release_already_recorded", ctx);
+      return right("already_released");
+    }
+    return left(result.value);
   }
 
-  /** Uma tentativa, numa transação: qualquer `left` desfaz tudo, inclusive o registro na inbox. */
+  /** Numa transação: qualquer `left` desfaz tudo, inclusive o registro na inbox. */
   private releaseOnce(input: ReleaseStockOnPaymentFailedInput) {
     return this.unitOfWork.run(
       async ({
@@ -113,7 +98,8 @@ export class ReleaseStockOnPaymentFailed {
         const order = await orders.findById(input.orderId);
         if (!order) return left(new OrderNotFoundError(input.orderId));
 
-        const stockItems = await stock.findByProducts(
+        // Lock pessimista, na mesma ordem (product_id) do checkout: sem deadlock entre os dois.
+        const stockItems = await stock.findByProductsForUpdate(
           order.items.map((item) => item.productId),
         );
         const released = this.allocation.release(order, stockItems, now);

@@ -37,21 +37,21 @@ export class ProductController {
       ...(cursor !== undefined && { cursor }),
       ...(categoryId !== undefined && { categoryId }),
     });
-    return presentPage(products, pageSize, (product) => ProductPresenter.toHttp(product));
+    return presentPage(products, pageSize, (item) => ProductPresenter.toCatalogHttp(item));
   }
 
   async findById({ id }: ProductIdParams, reply: FastifyReply) {
     const result = await this.useCases.findById.execute({ productId: id });
     if (result.isLeft()) return handleDomainError(result.value, reply);
 
-    return ProductPresenter.toHttp(result.value);
+    return ProductPresenter.toCatalogHttp(result.value);
   }
 
   async findBySku({ sku }: ProductSkuParams, reply: FastifyReply) {
     const result = await this.useCases.findBySku.execute({ sku });
     if (result.isLeft()) return handleDomainError(result.value, reply);
 
-    return ProductPresenter.toHttp(result.value);
+    return ProductPresenter.toCatalogHttp(result.value);
   }
 
   async create(body: CreateProductBody, reply: FastifyReply) {

@@ -1,5 +1,9 @@
 import type { Product } from "@/domain/entities/product.entity";
-import type { ProductResponse } from "@/presentation/schemas/product.schemas";
+import type { ProductWithAvailability } from "@/application/use-cases/product/product-availability";
+import type {
+  CatalogProductResponse,
+  ProductResponse,
+} from "@/presentation/schemas/product.schemas";
 
 /** Entidade → JSON da API. Dinheiro sai em centavos (`priceCents`): quem formata é o web. */
 export const ProductPresenter = {
@@ -15,5 +19,10 @@ export const ProductPresenter = {
       createdAt: product.createdAt.toISOString(),
       updatedAt: product.updatedAt.toISOString(),
     };
+  },
+
+  /** Catálogo público: o produto mais `inStock`. */
+  toCatalogHttp({ product, inStock }: ProductWithAvailability): CatalogProductResponse {
+    return { ...ProductPresenter.toHttp(product), inStock };
   },
 };

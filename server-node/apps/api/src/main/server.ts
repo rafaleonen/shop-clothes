@@ -17,14 +17,12 @@ async function main(): Promise<void> {
     shuttingDown = true;
     logger.info("shutdown.started", { signal });
     try {
-      // 1. Para de pegar mensagens novas e espera as em processamento (que usam o redis).
-      await container.stopConsumers();
-      // 2. Para de receber requisições e espera as em andamento.
+      // 1. Para de receber requisições e espera as em andamento.
       await app.close();
-      // 3. Para o relay do outbox e fecha as conexões (pg, rabbit, redis).
+      // 2. Fecha as conexões (pg, redis). Relay e consumers rodam no worker (main/worker).
       await container.close();
       logger.info("shutdown.completed");
-      // 4. Por último: envia os spans, métricas e logs que ainda estão no buffer (inclusive os acima).
+      // 3. Por último: envia os spans, métricas e logs que ainda estão no buffer (inclusive os acima).
       await shutdownTelemetry();
       process.exit(0);
     } catch (err) {

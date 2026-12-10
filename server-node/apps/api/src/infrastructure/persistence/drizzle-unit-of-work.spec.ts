@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { left, right } from "@/core/either";
 import { expectLeft, expectRight } from "@test/helpers/either";
+import { LockTimeoutError } from "@/application/errors/lock-timeout.error";
 import type { Database } from "./client";
 import { DrizzleUnitOfWork } from "./drizzle-unit-of-work";
 
@@ -56,6 +57,19 @@ describe("DrizzleUnitOfWork", () => {
     expect(outcome.value).toBe("rollback");
   });
 
+  it("lock que estourou o lock_timeout (55P03, embrulhado pelo Drizzle) vira LockTimeoutError", async () => {
+    const { db, outcome } = fakeDatabase();
+    const uow = new DrizzleUnitOfWork(db);
+    const pgError = Object.assign(new Error("canceling statement due to lock timeout"), { code: "55P03" });
+    const drizzleError = new Error("Failed query", { cause: pgError });
+
+    const run = uow.run(() => Promise.reject(drizzleError));
+
+    await expect(run).rejects.toBeInstanceOf(LockTimeoutError);
+    await expect(run).rejects.toMatchObject({ cause: drizzleError });
+    expect(outcome.value).toBe("rollback");
+  });
+
   it("entrega ao callback todos os repositórios", async () => {
     const { db } = fakeDatabase();
     const uow = new DrizzleUnitOfWork(db);
@@ -66,7 +80,9 @@ describe("DrizzleUnitOfWork", () => {
 
     expect(expectRight(result)).toEqual([
       "categories",
+      "idempotencyKeys",
       "inbox",
+      "jobLocks",
       "orders",
       "outbox",
       "products",

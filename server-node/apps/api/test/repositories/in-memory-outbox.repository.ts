@@ -4,6 +4,7 @@ import type {
   OutboxRepository,
 } from "@/application/ports/outbox";
 import type { Rollbackable } from "@test/fakes/in-memory-unit-of-work";
+import { deleteWhere } from "./delete-where";
 
 /**
  * OutboxRepository em memória, com o mesmo comportamento do Drizzle:
@@ -26,6 +27,12 @@ export class InMemoryOutboxRepository
   /** Tudo o que foi gravado, na ordem de gravação, para asserções. */
   get items(): OutboxMessage[] {
     return [...this.rows.values()];
+  }
+
+  deletePublishedBefore(cutoff: Date, limit: number): Promise<number> {
+    return Promise.resolve(
+      deleteWhere(this.rows, limit, (m) => m.publishedAt !== null && m.publishedAt < cutoff),
+    );
   }
 
   snapshot(): () => void {

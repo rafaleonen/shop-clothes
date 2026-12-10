@@ -4,6 +4,11 @@ import * as schema from "./drizzle/schema";
 
 export interface DatabaseOptions {
   url: string;
+  /**
+   * Quanto uma query espera por um lock de linha antes de desistir (`lock_timeout` da sessão,
+   * em ms). Ausente: o padrão do Postgres (0 = espera para sempre).
+   */
+  lockTimeoutMs?: number;
 }
 
 /**
@@ -15,8 +20,13 @@ export interface DatabaseOptions {
  * oficial do OpenTelemetry (`@opentelemetry/instrumentation-pg`), que gera um span por query e
  * as métricas do pool. Ver infrastructure/telemetry/README.md.
  */
-export function createDatabase({ url }: DatabaseOptions) {
-  const pool = new Pool({ connectionString: url });
+export function createDatabase({ url, lockTimeoutMs }: DatabaseOptions) {
+  const pool = new Pool({
+    connectionString: url,
+    // Parâmetro de sessão enviado na conexão: vale para toda query do pool, sem um SET a cada
+    // transação. Não afeta o relay do outbox (SKIP LOCKED não espera lock).
+    ...(lockTimeoutMs !== undefined && { options: `-c lock_timeout=${lockTimeoutMs}` }),
+  });
   const db = drizzle({ client: pool, schema });
 
   return {

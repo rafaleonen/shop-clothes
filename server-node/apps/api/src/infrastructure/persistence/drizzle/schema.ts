@@ -268,6 +268,9 @@ export const outboxMessages = pgTable(
     index("outbox_messages_pending_idx")
       .using("btree", table.createdAt.asc().nullsLast().op("timestamptz_ops"))
       .where(sql`(published_at IS NULL)`),
+    index("outbox_messages_published_at_idx")
+      .using("btree", table.publishedAt.asc().nullsLast().op("timestamptz_ops"))
+      .where(sql`(published_at IS NOT NULL)`),
   ],
 );
 
@@ -344,6 +347,40 @@ export const stockMovements = pgTable(
   ],
 );
 
+export const idempotencyKeys = pgTable(
+  "idempotency_keys",
+  {
+    userId: uuid("user_id").notNull(),
+    scope: text().notNull(),
+    key: text().notNull(),
+    requestFingerprint: text("request_fingerprint").notNull(),
+    resourceId: text("resource_id").notNull(),
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+      mode: "string",
+    }).notNull(),
+  },
+  (table) => [
+    index("idempotency_keys_created_at_idx").using(
+      "btree",
+      table.createdAt.asc().nullsLast().op("timestamptz_ops"),
+    ),
+    foreignKey({
+      columns: [table.userId],
+      foreignColumns: [users.id],
+      name: "idempotency_keys_user_id_fkey",
+    }).onDelete("cascade"),
+    primaryKey({
+      columns: [table.userId, table.scope, table.key],
+      name: "idempotency_keys_pkey",
+    }),
+    check(
+      "idempotency_keys_key_check",
+      sql`(char_length(key) >= 1) AND (char_length(key) <= 255)`,
+    ),
+  ],
+);
+
 export const inboxMessages = pgTable(
   "inbox_messages",
   {
@@ -357,6 +394,10 @@ export const inboxMessages = pgTable(
       .notNull(),
   },
   (table) => [
+    index("inbox_messages_processed_at_idx").using(
+      "btree",
+      table.processedAt.asc().nullsLast().op("timestamptz_ops"),
+    ),
     primaryKey({
       columns: [table.messageId, table.consumer],
       name: "inbox_messages_pkey",

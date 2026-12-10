@@ -1,14 +1,14 @@
 import { left, right, type Either } from "@/core/either";
 import type { Clock } from "@/application/ports/clock";
+import type { UnitOfWork } from "@/application/ports/unit-of-work";
 import type { StockItem } from "@/domain/entities/stock-item.entity";
 import type { InvalidValueError } from "@/domain/errors/shared.errors";
 import type {
   StockItemNotFoundError,
   StockVersionConflictError,
 } from "@/domain/errors/stock.errors";
-import type { StockRepository } from "@/domain/repositories/stock.repository";
 import { Quantity } from "@/domain/value-objects/quantity.vo";
-import { updateStockWithRetry } from "./update-stock-with-retry";
+import { adjustStock } from "./adjust-stock";
 
 export interface RestockProductInput {
   productId: string;
@@ -24,7 +24,7 @@ export type RestockProductError =
 /** Entrada de mercadoria: soma ao físico e grava um movimento ADJUST positivo. */
 export class RestockProduct {
   constructor(
-    private readonly stock: StockRepository,
+    private readonly unitOfWork: UnitOfWork,
     private readonly clock: Clock,
   ) {}
 
@@ -34,7 +34,7 @@ export class RestockProduct {
     const quantity = Quantity.of(input.quantity);
     if (quantity.isLeft()) return left(quantity.value);
 
-    return updateStockWithRetry(this.stock, input.productId, (item) => {
+    return adjustStock(this.unitOfWork, input.productId, (item) => {
       item.restock(quantity.value, this.clock.now());
       return right(undefined);
     });

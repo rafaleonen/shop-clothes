@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { left, right, type Either } from "@/core/either";
 import type { StockItem } from "@/domain/entities/stock-item.entity";
 import { ProductNotFoundError } from "@/domain/errors/product.errors";
@@ -26,7 +26,8 @@ const MOVEMENT_UNIQUE_CONSTRAINT = "stock_movements_order_product_type_key";
 class VersionConflict extends Error {}
 
 /**
- * Lock otimista pela `version` (como em Order). Saldo e movimentos vão juntos em
+ * Lock pessimista para escrever (`findBy...ForUpdate`, ver a porta), com a `version` conferida no
+ * update como rede de segurança. Saldo e movimentos vão juntos em
  * `this.db.transaction`: transação própria fora da UnitOfWork, savepoint dentro dela.
  * Uma violação dentro do savepoint desfaz só o savepoint, mas o caso de uso deve devolver o
  * `left` mesmo assim, para a UnitOfWork desfazer o resto.
@@ -51,6 +52,31 @@ export class DrizzleStockRepository implements StockRepository {
       .select()
       .from(stock)
       .where(inArray(stock.productId, [...new Set(productIds)]));
+
+    return rows.map((row) => StockMapper.toDomain(row));
+  }
+
+  async findByProductForUpdate(productId: string): Promise<StockItem | null> {
+    const [row] = await this.db
+      .select()
+      .from(stock)
+      .where(eq(stock.productId, productId))
+      .for("update");
+
+    return row ? StockMapper.toDomain(row) : null;
+  }
+
+  async findByProductsForUpdate(productIds: string[]): Promise<StockItem[]> {
+    if (productIds.length === 0) return [];
+
+    // ORDER BY antes do FOR UPDATE: o Postgres trava as linhas na ordem em que as devolve, então
+    // todas as transações travam na mesma ordem e não há espera circular (deadlock).
+    const rows = await this.db
+      .select()
+      .from(stock)
+      .where(inArray(stock.productId, [...new Set(productIds)]))
+      .orderBy(asc(stock.productId))
+      .for("update");
 
     return rows.map((row) => StockMapper.toDomain(row));
   }

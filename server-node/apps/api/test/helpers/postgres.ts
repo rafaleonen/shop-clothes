@@ -24,6 +24,8 @@ const TERN_SEPARATOR = "---- create above / drop below ----";
 
 export interface TestDatabase {
   db: Database;
+  /** URL do container, para abrir outro pool (ex.: com `lockTimeoutMs`). */
+  url: string;
   /** Apaga os dados de todas as tabelas (o schema fica). Use no beforeEach. */
   truncate(): Promise<void>;
   /** Fecha as conexões e para o container. Use no afterAll. */
@@ -46,6 +48,7 @@ export async function startTestDatabase(): Promise<TestDatabase> {
 
   return {
     db: database.db,
+    url: container.getConnectionUri(),
     truncate: async () => {
       const { rows } = await database.db.execute<{ tablename: string }>(
         sql`SELECT tablename FROM pg_tables WHERE schemaname = 'public'`,

@@ -1,5 +1,6 @@
 import { left, type Either } from "@/core/either";
 import type { Clock } from "@/application/ports/clock";
+import type { UnitOfWork } from "@/application/ports/unit-of-work";
 import type { StockItem } from "@/domain/entities/stock-item.entity";
 import type { InvalidValueError } from "@/domain/errors/shared.errors";
 import type {
@@ -7,9 +8,8 @@ import type {
   StockItemNotFoundError,
   StockVersionConflictError,
 } from "@/domain/errors/stock.errors";
-import type { StockRepository } from "@/domain/repositories/stock.repository";
 import { Quantity } from "@/domain/value-objects/quantity.vo";
-import { updateStockWithRetry } from "./update-stock-with-retry";
+import { adjustStock } from "./adjust-stock";
 
 export interface WriteOffStockInput {
   productId: string;
@@ -29,7 +29,7 @@ export type WriteOffStockError =
  */
 export class WriteOffStock {
   constructor(
-    private readonly stock: StockRepository,
+    private readonly unitOfWork: UnitOfWork,
     private readonly clock: Clock,
   ) {}
 
@@ -39,7 +39,7 @@ export class WriteOffStock {
     const quantity = Quantity.of(input.quantity);
     if (quantity.isLeft()) return left(quantity.value);
 
-    return updateStockWithRetry(this.stock, input.productId, (item) =>
+    return adjustStock(this.unitOfWork, input.productId, (item) =>
       item.writeOff(quantity.value, this.clock.now()),
     );
   }

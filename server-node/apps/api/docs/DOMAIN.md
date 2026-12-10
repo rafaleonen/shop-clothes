@@ -67,7 +67,7 @@ Modelo: `entities/order.entity.ts`, `stock-item.entity.ts`, `order-item.entity.t
 5. Extraia verificações repetidas para métodos privados que retornam `Either` (`ensureAvailable`, `ensureReserved`, `transitionTo`).
 6. **Valores derivados são calculados, não guardados**: `OrderItem.subtotal` e `Order.total` são getters. Assim nunca divergem dos dados de origem, nem num `restore`.
 7. Exponha **getters** para tudo que o mapper de persistência precisa gravar (datas, referências, `version`). A entidade não conhece o formato da tabela: nada de `toSnapshot`/`toPersistence` no domínio.
-8. Use `version` para lock otimista; quem lê e incrementa é o repositório.
+8. `version` é do repositório (ele lê, confere e incrementa no `update`), não da regra de negócio. Pedido: lock otimista. Estoque: lock pessimista (`findBy...ForUpdate`), com a `version` como rede de segurança. A escolha está em **Concorrência** no [`ARCHITECTURE.md`](./ARCHITECTURE.md).
 9. Datas vêm de fora (`now: Date` como parâmetro), nunca `new Date()` dentro da entidade, para os testes serem determinísticos.
 
 ## Máquina de estados
@@ -128,7 +128,8 @@ Modelo: `repositories/order.repository.ts`.
 
 - Interface em `domain/repositories`; a implementação (Drizzle) e o mapper entidade ↔ tabela ficam em `infrastructure`.
 - **Sempre `create` e `update` separados**, nunca `save`. O caso de uso sabe se a entidade é nova; o repositório não adivinha.
-- `update` respeita a `version` (lock otimista) e falha se ela mudou.
+- `update` respeita a `version` e falha se ela mudou (lock otimista do pedido; no estoque, que é travado com `FOR UPDATE` antes, só falha numa escrita sem lock).
+- Agregado com lock pessimista (estoque) tem buscas `...ForUpdate` (`SELECT ... FOR UPDATE`), válidas só dentro de uma `UnitOfWork`; as de vários itens travam em ordem de id.
 - Agregados com dados extras para gravar na mesma transação (ex.: `StockItem.pullMovements()`) são tratados dentro de `create`/`update`.
 - Buscas retornam a entidade montada com `restore`, ou `null` quando não existe.
 - Listagens que crescem sem limite (`find` de produtos, pedidos e usuários) são paginadas por cursor: recebem `CursorPageRequest<Chave>` (`after?`, `pageSize`) e devolvem `CursorPage<T, Chave>` (`items`, `nextCursor`), com a chave de ordenação declarada na porta (ex.: `ProductCursor`) e sempre terminando no `id`. Nos repositórios em memória, `paginateAfter(listaOrdenada, page, keyOf, compare)`.

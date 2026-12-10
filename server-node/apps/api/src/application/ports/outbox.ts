@@ -45,4 +45,9 @@ export interface OutboxRepository {
   claimPending(limit: number): Promise<OutboxMessage[]>;
   /** Marca como publicadas (depois do confirm do broker). Ids já publicados não mudam. */
   markPublished(ids: readonly string[], publishedAt: Date): Promise<void>;
+  /**
+   * Retenção: apaga até `limit` mensagens **publicadas** antes de `cutoff` e devolve quantas.
+   * Pendentes nunca são apagadas, por mais antigas que sejam.
+   */
+  deletePublishedBefore(cutoff: Date, limit: number): Promise<number>;
 }

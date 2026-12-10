@@ -7,14 +7,14 @@ Leia junto com o [`ARCHITECTURE.md`](../../../docs/ARCHITECTURE.md) e o [README 
 ## 1. Como sobe
 
 ```
-node --import ./instrumentation  ──▶  SDK iniciado + hook ESM  ──▶  server.ts carrega o app (já instrumentado)
+node --import ./instrumentation  ──▶  SDK iniciado + hook ESM  ──▶  server.ts (ou worker.ts) carrega o app (já instrumentado)
 ```
 
 | Arquivo | Papel |
 | --- | --- |
-| `main/instrumentation.ts` | Entrypoint do `--import`. Lê `loadTelemetryConfig()`, registra o hook do `import-in-the-middle` (`module.registerHooks`) e inicia o SDK. **Precisa rodar antes do app**: as instrumentações trocam funções dos módulos quando eles carregam |
-| `telemetry/otel-sdk.ts` | `createTelemetrySdk`: resource (`service.name=api`, `service.namespace=shop-clothes`), exporters OTLP e instrumentações |
-| `telemetry/telemetry-lifecycle.ts` | Ponte para o `server.ts` chamar `shutdownTelemetry()` no fim do graceful shutdown (envia o que está no buffer) |
+| `main/instrumentation.ts`, `main/worker/instrumentation.ts` | Entrypoints do `--import` (api e worker). Chamam `startTelemetry(serviceName)` (`main/start-telemetry.ts`), que lê `loadTelemetryConfig()`, registra o hook do `import-in-the-middle` (`module.registerHooks`) e inicia o SDK. **Precisa rodar antes do app**: as instrumentações trocam funções dos módulos quando eles carregam |
+| `telemetry/otel-sdk.ts` | `createTelemetrySdk`: resource (`service.name` = `api` ou `api-worker`, `service.namespace=shop-clothes`), exporters OTLP e instrumentações |
+| `telemetry/telemetry-lifecycle.ts` | Ponte para o `server.ts` / `worker.ts` chamar `shutdownTelemetry()` no fim do graceful shutdown (envia o que está no buffer) |
 | `telemetry/trace-context.ts` | `currentTraceHeaders()` / `contextFromHeaders()`: contexto de trace ↔ headers W3C (`traceparent`) |
 | `messaging/messaging-telemetry.ts` | Spans e métrica do RabbitMQ, feitos à mão (ver seção 3) |
 
@@ -44,7 +44,7 @@ As duas primeiras são validadas com Zod (`loadTelemetryConfig`); as outras são
 | Runtime | `@opentelemetry/instrumentation-runtime-node` | Event loop (delay, utilização), GC, heap |
 | RabbitMQ | **à mão** (`messaging-telemetry.ts`) | Spans PRODUCER/CONSUMER e `messaging.process.duration` |
 
-`/health`, `/docs` e `/openai.json` ficam fora dos traces (só poluiriam o Tempo).
+`/health`, `/docs` e `/openapi.json` ficam fora dos traces (só poluiriam o Tempo).
 
 O `domain` e a `application` não importam o OpenTelemetry: tudo fica em `infrastructure` e `main`.
 
@@ -104,7 +104,7 @@ Requisição sem rota (404 de URL inexistente) não tem `http_route`: é o esper
 | Logs de um trace | Explore → Loki: `{service_name="api"} \| trace_id="<id>"` |
 | Métricas | Explore → Prometheus, com as queries acima |
 
-O `service.name` é `api` em todas as stacks (uma de pé por vez). No Tempo, Node, Python e Go se separam pelo atributo de resource `telemetry.sdk.language`. Nas métricas ele **não** vira label (o otel-lgtm promove só `service_*`, `deployment_environment_name` e `host_name`): para comparar as stacks no k6, compare janelas de tempo, ou faça cada stack mandar `OTEL_RESOURCE_ATTRIBUTES` com um atributo próprio quando isso for necessário.
+O `service.name` é `api` (HTTP) e `api-worker` (relay, consumers, retenção) em todas as stacks (uma de pé por vez); um trace de checkout passa pelos dois, ligado pelo `traceparent` gravado no outbox. No Tempo, Node, Python e Go se separam pelo atributo de resource `telemetry.sdk.language`. Nas métricas ele **não** vira label (o otel-lgtm promove só `service_*`, `deployment_environment_name` e `host_name`): para comparar as stacks no k6, compare janelas de tempo, ou faça cada stack mandar `OTEL_RESOURCE_ATTRIBUTES` com um atributo próprio quando isso for necessário.
 
 ## 6. Testes
 

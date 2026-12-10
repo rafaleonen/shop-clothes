@@ -1,9 +1,11 @@
+import { InMemoryJobLock } from "@test/fakes/in-memory-job-lock";
 import type { Either } from "@/core/either";
 import type {
   Repositories,
   UnitOfWork,
 } from "@/application/ports/unit-of-work";
 import { InMemoryCategoryRepository } from "@test/repositories/in-memory-category.repository";
+import { InMemoryIdempotencyRepository } from "@test/repositories/in-memory-idempotency.repository";
 import { InMemoryInboxRepository } from "@test/repositories/in-memory-inbox.repository";
 import { InMemoryOrderRepository } from "@test/repositories/in-memory-order.repository";
 import { InMemoryOutboxRepository } from "@test/repositories/in-memory-outbox.repository";
@@ -27,8 +29,8 @@ const isRollbackable = (value: unknown): value is Rollbackable =>
  * UnitOfWork para testes de caso de uso: entrega os repositórios em memória e registra
  * quantas unidades terminaram em commit (right) ou rollback (left / exceção).
  *
- * Num rollback, **só desfaz as escritas dos fakes `Rollbackable`** (hoje: inbox, outbox, pedidos e
- * estoque, cujo efeito num retry depende disso). Os demais não têm transação: para conferir que um caso de
+ * Num rollback, **só desfaz as escritas dos fakes `Rollbackable`** (hoje: inbox, outbox, chaves de
+ * idempotência, pedidos e estoque, cujo efeito num retry depende disso). Os demais não têm transação: para conferir que um caso de
  * uso não deixa nada pela metade, verifique `rollbacks` e o resultado devolvido; o rollback de
  * verdade é coberto por DrizzleUnitOfWork (unit + integração).
  *
@@ -54,6 +56,8 @@ export class InMemoryUnitOfWork implements UnitOfWork {
         repositories.refreshTokens ?? new InMemoryRefreshTokenRepository(),
       outbox: repositories.outbox ?? new InMemoryOutboxRepository(),
       inbox: repositories.inbox ?? new InMemoryInboxRepository(),
+      idempotencyKeys: repositories.idempotencyKeys ?? new InMemoryIdempotencyRepository(),
+      jobLocks: repositories.jobLocks ?? new InMemoryJobLock(),
     };
   }
 

@@ -11,6 +11,8 @@ import { FakeTokenGenerator } from "@test/fakes/fake-token-generator";
 import { FixedClock } from "@test/fakes/fixed-clock";
 import { InMemoryUnitOfWork } from "@test/fakes/in-memory-unit-of-work";
 import { InMemoryCartRepository } from "@test/repositories/in-memory-cart.repository";
+import { InMemoryStockMovementReader } from "@test/repositories/in-memory-stock-movement.reader";
+import { InMemoryStockRepository } from "@test/repositories/in-memory-stock.repository";
 import type { CartRepository } from "@/domain/repositories/cart.repository";
 
 export interface TestAppOptions {
@@ -38,10 +40,16 @@ export function makeTestApp({
   const config = loadConfig({ NODE_ENV: "test", LOG_LEVEL: "silent" });
   // A mesma UnitOfWork entrega os repositórios: o que um caso de uso grava numa transação
   // aparece nas leituras das outras rotas.
-  const unitOfWork = new InMemoryUnitOfWork(repositories);
+  // O extrato lê os movimentos gravados por este mesmo repositório de estoque.
+  const stock =
+    repositories.stock instanceof InMemoryStockRepository
+      ? repositories.stock
+      : new InMemoryStockRepository();
+  const unitOfWork = new InMemoryUnitOfWork({ ...repositories, stock });
   const http = createHttpDependencies({
     repositories: unitOfWork.repositories,
     carts,
+    stockMovements: new InMemoryStockMovementReader(stock),
     unitOfWork,
     idGenerator: new UuidIdGenerator(),
     tokens: new FakeTokenGenerator(),

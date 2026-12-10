@@ -7,6 +7,7 @@ import {
 } from "@/domain/errors/stock.errors";
 import { makeStockItem } from "@test/factories/make-stock-item";
 import { FixedClock } from "@test/fakes/fixed-clock";
+import { InMemoryUnitOfWork } from "@test/fakes/in-memory-unit-of-work";
 import { expectLeft, expectRight } from "@test/helpers/either";
 import { stockLevel } from "@test/helpers/value-objects";
 import { InMemoryStockRepository } from "@test/repositories/in-memory-stock.repository";
@@ -18,7 +19,7 @@ describe("WriteOffStock", () => {
   let stock: InMemoryStockRepository;
 
   const writeOff = (quantity: number) =>
-    new WriteOffStock(stock, new FixedClock(NOW)).execute({ productId: "product-1", quantity });
+    new WriteOffStock(new InMemoryUnitOfWork({ stock }), new FixedClock(NOW)).execute({ productId: "product-1", quantity });
 
   beforeEach(() => {
     // 10 no físico, 3 reservados: 7 disponíveis para baixa.

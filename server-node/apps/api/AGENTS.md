@@ -1,6 +1,6 @@
 # API Node (`server-node/apps/api`)
 
-API HTTP do ecommerce (Fastify + Zod + Drizzle), dona do Postgres: catálogo, carrinho, checkout, pedidos e SSE de status. O contexto do projeto todo está no `AGENTS.md` da raiz do repositório.
+API HTTP do ecommerce (Fastify + Zod + Drizzle), dona do Postgres: catálogo, carrinho, checkout, pedidos e SSE de status. Junto, no mesmo código e na mesma imagem, o worker da api (`src/main/worker`): relay do outbox, consumers do RabbitMQ e retenção. O contexto do projeto todo está no `AGENTS.md` da raiz do repositório.
 
 ## Leia antes de alterar
 
@@ -17,12 +17,15 @@ API HTTP do ecommerce (Fastify + Zod + Drizzle), dona do Postgres: catálogo, ca
 
 | Comando | O que faz |
 | --- | --- |
+| `pnpm dev` / `pnpm dev:worker` | Sobe a api (HTTP) / o worker (relay do outbox, consumers, retenção), em watch. São dois processos: para o fluxo completo, rode os dois |
+| `pnpm build` → `pnpm start` / `start:worker` | Um build com os dois entrypoints (`dist/server.js`, `dist/worker.js`); mesma imagem, comandos diferentes |
 | `pnpm test` | Testes unitários (`*.spec.ts`) |
 | `pnpm test:int` / `test:e2e` | Integração (Testcontainers, precisa do Docker) / e2e |
 | `pnpm test:all` | Os três projetos do Vitest |
 | `pnpm lint` / `pnpm lint:fix` | ESLint (type-checked) |
 | `./node_modules/.bin/tsc --noEmit -p .` | Type-check (TS 7) |
+| `pnpm openapi:export` / `openapi:check` | Grava `contracts/openapi.yaml` a partir das rotas (sem banco nem Redis) / só confere se está atualizado (sai com 1) |
 
-Antes de concluir uma alteração: type-check, lint e `pnpm test` passando.
+Antes de concluir uma alteração: type-check, lint e `pnpm test` passando. Mudou rota ou schema HTTP: `pnpm openapi:export`.
 
 O typescript-eslint ainda não suporta TS 7: o pacote `typescript` é um alias para `@typescript/typescript6` (usado pelas ferramentas) e `@typescript/native` fornece o `tsc` 7.

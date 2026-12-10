@@ -3,8 +3,10 @@
   "version": "1.0.0",
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=.env --import ./src/main/instrumentation.ts src/main/server.ts",
-    "build": "tsup src/main/server.ts src/main/instrumentation.ts --format esm",
+    "dev:worker": "tsx watch --env-file-if-exists=.env --import ./src/main/worker/instrumentation.ts src/main/worker/worker.ts",
+    "build": "tsup --entry.server src/main/server.ts --entry.instrumentation src/main/instrumentation.ts --entry.worker src/main/worker/worker.ts --entry.worker-instrumentation src/main/worker/instrumentation.ts --format esm",
     "start": "node --env-file-if-exists=.env --import ./dist/instrumentation.js dist/server.js",
+    "start:worker": "node --env-file-if-exists=.env --import ./dist/worker-instrumentation.js dist/worker.js",
     "test:watch": "vitest",
     "test": "vitest run --project unit",
     "test:int": "vitest run --project integration",
@@ -14,7 +16,9 @@
     "lint": "eslint .",
     "check": "pnpm typecheck && pnpm lint && pnpm arch && pnpm test",
     "lint:fix": "eslint . --fix",
-    "db:pull": "drizzle-kit pull"
+    "db:pull": "drizzle-kit pull",
+    "openapi:export": "tsx src/main/export-openapi.ts",
+    "openapi:check": "tsx src/main/export-openapi.ts --check"
   },
   "type": "module",
   "dependencies": {

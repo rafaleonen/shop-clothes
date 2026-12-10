@@ -3,6 +3,7 @@ import { DrizzleQueryError } from "drizzle-orm/errors";
 import {
   getForeignKeyViolationConstraint,
   getUniqueViolationConstraint,
+  isLockTimeout,
 } from "./constraint-violation";
 
 function pgError(code: string, constraintName?: string): Error {
@@ -55,5 +56,19 @@ describe.each([
     const error = new Error("a") as Error & { cause?: unknown };
     error.cause = error;
     expect(fn(error)).toBeNull();
+  });
+});
+
+describe("isLockTimeout", () => {
+  it("acha o 55P03 na cadeia de cause", () => {
+    expect(isLockTimeout(new DrizzleQueryError("SELECT ... FOR UPDATE", [], pgError("55P03")))).toBe(true);
+  });
+
+  it.each([
+    ["outro SQLSTATE", pgError("23505", "users_email_key")],
+    ["erro sem code", new Error("x")],
+    ["não é objeto", "55P03"],
+  ])("%s → false", (_, error) => {
+    expect(isLockTimeout(error)).toBe(false);
   });
 });

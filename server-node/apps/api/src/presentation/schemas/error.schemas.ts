@@ -8,6 +8,11 @@ export const errorResponseSchema = z.object({
   field: z.string().optional(),
 });
 
+/** 503 `LOCK_TIMEOUT`: o saldo ficou travado por outra operação além do `lock_timeout`. */
+export const lockTimeoutResponseSchema = errorResponseSchema.describe(
+  "Recurso ocupado (lock_timeout); nada foi gravado. Repita depois do `Retry-After`.",
+);
+
 /** Corpo do 400: entrada fora do schema da rota (ou de um safeParse). */
 export const validationErrorResponseSchema = z.object({
   code: z.literal("VALIDATION_ERROR"),

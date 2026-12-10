@@ -4,11 +4,15 @@ import type { StockController } from "@/presentation/controllers/stock.controlle
 import type { AuthenticateHook } from "@/presentation/plugins/authenticate";
 import {
   errorResponseSchema,
+  lockTimeoutResponseSchema,
   validationErrorResponseSchema,
 } from "@/presentation/schemas/error.schemas";
+import { pageSchema } from "@/presentation/schemas/pagination.schemas";
 import {
+  listStockMovementsQuerySchema,
   listStockQuerySchema,
   stockAdjustmentBodySchema,
+  stockMovementSchema,
   stockProductParamsSchema,
   stockSchema,
 } from "@/presentation/schemas/stock.schemas";
@@ -36,8 +40,11 @@ export const stockRoutes: FastifyPluginAsyncZod<StockRoutesOptions> = async (
     400: validationErrorResponseSchema,
     401: errorResponseSchema,
     404: errorResponseSchema.describe("Produto sem registro de estoque"),
-    409: errorResponseSchema.describe("Saldo alterado por outro processo; tente de novo"),
+    409: errorResponseSchema.describe(
+      "Conflito de version: só acontece com uma escrita sem lock (bug); tente de novo",
+    ),
     422: errorResponseSchema,
+    503: lockTimeoutResponseSchema,
   };
 
   app.get(
@@ -79,6 +86,27 @@ export const stockRoutes: FastifyPluginAsyncZod<StockRoutesOptions> = async (
     (request, reply) => controller.findByProduct(request.params, reply),
   );
 
+  app.get(
+    "/stock/:productId/movements",
+    {
+      onRequest: authenticateAdmin,
+      schema: {
+        ...adminOnly,
+        tags,
+        summary: "Extrato do saldo: movimentos do mais recente para o mais antigo (admin)",
+        params: stockProductParamsSchema,
+        querystring: listStockMovementsQuerySchema,
+        response: {
+          200: pageSchema(stockMovementSchema),
+          400: validationErrorResponseSchema,
+          401: errorResponseSchema,
+          404: errorResponseSchema.describe("Produto sem registro de estoque"),
+        },
+      },
+    },
+    (request, reply) => controller.movements(request.params, request.query, reply),
+  );
+
   app.post(
     "/stock/:productId/restock",
     {
@@ -108,7 +136,7 @@ export const stockRoutes: FastifyPluginAsyncZod<StockRoutesOptions> = async (
         response: {
           ...adjustmentResponses,
           409: errorResponseSchema.describe(
-            "Mais do que o disponível, ou saldo alterado por outro processo",
+            "Mais do que o disponível, ou conflito de version (escrita sem lock)",
           ),
         },
       },

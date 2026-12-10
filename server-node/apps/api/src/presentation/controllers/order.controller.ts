@@ -10,6 +10,7 @@ import type {
   ListOrdersQuery,
   OrderIdParams,
   PlaceOrderBody,
+  PlaceOrderHeaders,
 } from "@/presentation/schemas/order.schemas";
 
 export interface OrderUseCases {
@@ -25,12 +26,26 @@ export interface OrderUseCases {
 export class OrderController {
   constructor(private readonly useCases: OrderUseCases) {}
 
-  /** Checkout do carrinho do usuário logado. */
-  async place(userId: string, { cardLast4 }: PlaceOrderBody, reply: FastifyReply) {
-    const result = await this.useCases.place.execute({ userId, cardLast4 });
+  /**
+   * Checkout do carrinho do usuário logado. Uma repetição com a mesma Idempotency-Key devolve a
+   * mesma resposta (201 com o pedido da primeira), mais o header `Idempotent-Replayed: true`.
+   */
+  async place(
+    userId: string,
+    { cardLast4 }: PlaceOrderBody,
+    { "idempotency-key": idempotencyKey }: PlaceOrderHeaders,
+    reply: FastifyReply,
+  ) {
+    const result = await this.useCases.place.execute({
+      userId,
+      cardLast4,
+      ...(idempotencyKey !== undefined && { idempotencyKey }),
+    });
     if (result.isLeft()) return handleDomainError(result.value, reply);
 
-    return reply.status(201).send(OrderPresenter.toHttp(result.value));
+    const { order, replayed } = result.value;
+    if (replayed) reply.header("idempotent-replayed", "true");
+    return reply.status(201).send(OrderPresenter.toHttp(order));
   }
 
   async listMine(userId: string, { status, cursor, pageSize }: ListMyOrdersQuery) {

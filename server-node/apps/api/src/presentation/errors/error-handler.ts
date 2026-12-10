@@ -24,6 +24,23 @@ export function handleDomainError(error: DomainError, reply: FastifyReply) {
   });
 }
 
+/** Segundos sugeridos ao cliente para repetir depois de um `LockTimeoutError`. */
+export const LOCK_TIMEOUT_RETRY_AFTER_SECONDS = 1;
+
+/**
+ * 503 + `Retry-After`: a transação desistiu de esperar um lock (nada foi gravado). Repetir é
+ * seguro; no checkout, com a mesma `Idempotency-Key`, não cria pedido em dobro.
+ */
+export function handleLockTimeoutError(reply: FastifyReply) {
+  return reply
+    .status(503)
+    .header("retry-after", String(LOCK_TIMEOUT_RETRY_AFTER_SECONDS))
+    .send({
+      code: "LOCK_TIMEOUT",
+      message: "Recurso ocupado por outra operação. Tente de novo em instantes.",
+    });
+}
+
 export function handleHttpError(error: HttpError, reply: FastifyReply) {
   return reply
     .status(error.statusCode)

@@ -11,6 +11,8 @@ import { InMemoryUnitOfWork } from "@test/fakes/in-memory-unit-of-work";
 import { ReplySpy } from "@test/fakes/reply-spy";
 import { productName, sku } from "@test/helpers/value-objects";
 import { InMemoryCategoryRepository } from "@test/repositories/in-memory-category.repository";
+import { makeStockItem } from "@test/factories/make-stock-item";
+import { InMemoryStockRepository } from "@test/repositories/in-memory-stock.repository";
 import { InMemoryProductRepository } from "@test/repositories/in-memory-product.repository";
 import { ProductController } from "./product.controller";
 
@@ -34,19 +36,20 @@ describe("ProductController", () => {
       ],
       categories,
     );
-    const uow = new InMemoryUnitOfWork({ categories, products });
+    const stock = new InMemoryStockRepository([makeStockItem({}, PRODUCT)]);
+    const uow = new InMemoryUnitOfWork({ categories, products, stock });
     const clock = new FixedClock(NOW);
     spy = new ReplySpy();
     sut = new ProductController({
       create: new CreateProduct(uow, { generate: () => "product-new" }, clock),
       update: new UpdateProduct(products, categories, clock),
-      list: new LoadProducts(products),
-      findById: new LoadProductById(products),
-      findBySku: new LoadProductBySku(products),
+      list: new LoadProducts(products, stock),
+      findById: new LoadProductById(products, stock),
+      findBySku: new LoadProductBySku(products, stock),
     });
   });
 
-  it("list: página dos ativos, apresentados (preço em centavos, datas ISO)", async () => {
+  it("list: página dos ativos, apresentados (preço em centavos, datas ISO, inStock)", async () => {
     const page = await sut.list({ pageSize: 10 });
 
     expect(page).toMatchObject({ pageSize: 10, nextCursor: null });
@@ -61,8 +64,13 @@ describe("ProductController", () => {
         active: true,
         createdAt: NOW.toISOString(),
         updatedAt: NOW.toISOString(),
+        inStock: true,
       },
     ]);
+  });
+
+  it("findById de um inativo: inStock false", async () => {
+    expect(await sut.findById({ id: "inativo" }, spy.reply)).toMatchObject({ active: false, inStock: false });
   });
 
   it("findBySku inexistente → 404", async () => {
@@ -85,10 +93,11 @@ describe("ProductController", () => {
     expect(spy.statusCode).toBe(409);
   });
 
-  it("update: repassa só os campos enviados", async () => {
+  it("update: repassa só os campos enviados (a resposta do painel não tem inStock)", async () => {
     const body = await sut.update({ id: PRODUCT }, { active: false }, spy.reply);
 
     expect(body).toMatchObject({ name: "Camiseta Básica", priceCents: 4990, active: false });
+    expect(body).not.toHaveProperty("inStock");
   });
 
   it("update com preço fracionado → 422 (Money)", async () => {

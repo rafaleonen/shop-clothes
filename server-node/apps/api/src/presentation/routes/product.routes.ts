@@ -7,6 +7,7 @@ import {
   validationErrorResponseSchema,
 } from "@/presentation/schemas/error.schemas";
 import {
+  catalogProductSchema,
   createProductBodySchema,
   listProductsQuerySchema,
   productIdParamsSchema,
@@ -39,7 +40,7 @@ export const productRoutes: FastifyPluginAsyncZod<ProductRoutesOptions> = async 
         tags,
         summary: "Catálogo: produtos à venda, ordenados por nome",
         querystring: listProductsQuerySchema,
-        response: { 200: pageSchema(productSchema), 400: validationErrorResponseSchema },
+        response: { 200: pageSchema(catalogProductSchema), 400: validationErrorResponseSchema },
       },
     },
     (request) => controller.list(request.query),
@@ -53,7 +54,7 @@ export const productRoutes: FastifyPluginAsyncZod<ProductRoutesOptions> = async 
         summary: "Busca um produto pelo id (inclusive inativo: `active` diz se está à venda)",
         params: productIdParamsSchema,
         response: {
-          200: productSchema,
+          200: catalogProductSchema,
           400: validationErrorResponseSchema,
           404: errorResponseSchema,
         },
@@ -69,7 +70,7 @@ export const productRoutes: FastifyPluginAsyncZod<ProductRoutesOptions> = async 
         tags,
         summary: "Busca um produto pelo SKU (sem diferenciar maiúsculas)",
         params: productSkuParamsSchema,
-        response: { 200: productSchema, 404: errorResponseSchema },
+        response: { 200: catalogProductSchema, 404: errorResponseSchema },
       },
     },
     (request, reply) => controller.findBySku(request.params, reply),

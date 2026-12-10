@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { App } from "@/main/types";
 import { makeCategory } from "@test/factories/make-category";
 import { makeProduct } from "@test/factories/make-product";
+import { makeStockItem } from "@test/factories/make-stock-item";
+import { expectRight } from "@test/helpers/either";
 import { encodeCursor } from "@/presentation/pagination/cursor";
 import { makeTestApp } from "@test/helpers/make-test-app";
-import { categoryName, productName, sku, slug } from "@test/helpers/value-objects";
+import { categoryName, productName, sku, slug, stockLevel } from "@test/helpers/value-objects";
 import { InMemoryCategoryRepository } from "@test/repositories/in-memory-category.repository";
 import { InMemoryProductRepository } from "@test/repositories/in-memory-product.repository";
 import { InMemoryStockRepository } from "@test/repositories/in-memory-stock.repository";
@@ -99,6 +101,23 @@ describe("rotas de produtos", () => {
         location: "querystring",
         issues: [{ field }],
       });
+    });
+
+    it("inStock: só com saldo disponível; sem linha em stock ou inativo → false", async () => {
+      expectRight(await stock.create(makeStockItem({ onHand: stockLevel(1) }, CAMISETA)));
+      expectRight(await stock.create(makeStockItem({}, ANTIGA)));
+
+      const list = await app.inject({ method: "GET", url: "/products" });
+      expect(list.json<{ items: { id: string; inStock: boolean }[] }>().items.map((p) => [p.id, p.inStock])).toEqual([
+        [BERMUDA, false],
+        [CAMISETA, true],
+      ]);
+
+      const inactive = await app.inject({ method: "GET", url: `/products/${ANTIGA}` });
+      expect(inactive.json()).toMatchObject({ active: false, inStock: false });
+
+      const bySku = await app.inject({ method: "GET", url: "/products/sku/cam-001" });
+      expect(bySku.json()).toMatchObject({ id: CAMISETA, inStock: true });
     });
 
     it("GET /products?categoryId=: filtra pela categoria", async () => {

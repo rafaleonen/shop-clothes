@@ -2,11 +2,15 @@ import {
   DEFAULT_PAGE_SIZE,
   type CursorPage,
 } from "@/core/pagination";
-import type { Product } from "@/domain/entities/product.entity";
 import type {
   ProductCursor,
   ProductRepository,
 } from "@/domain/repositories/product.repository";
+import type { StockRepository } from "@/domain/repositories/stock.repository";
+import {
+  withAvailability,
+  type ProductWithAvailability,
+} from "./product-availability";
 
 export interface LoadProductsInput {
   categoryId?: string;
@@ -18,19 +22,27 @@ export interface LoadProductsInput {
   pageSize?: number;
 }
 
-/** Uma página de produtos, ordenados por nome. */
+/** Uma página de produtos, ordenados por nome, com a disponibilidade (uma consulta ao estoque por página). */
 export class LoadProducts {
-  constructor(private readonly products: ProductRepository) {}
+  constructor(
+    private readonly products: ProductRepository,
+    private readonly stock: StockRepository,
+  ) {}
 
   async execute({
     categoryId,
     onlyActive = true,
     cursor,
     pageSize = DEFAULT_PAGE_SIZE,
-  }: LoadProductsInput = {}): Promise<CursorPage<Product, ProductCursor>> {
-    return this.products.find(
+  }: LoadProductsInput = {}): Promise<CursorPage<ProductWithAvailability, ProductCursor>> {
+    const page = await this.products.find(
       { onlyActive, ...(categoryId !== undefined && { categoryId }) },
       { pageSize, ...(cursor !== undefined && { after: cursor }) },
     );
+
+    return {
+      items: await withAvailability(this.stock, page.items),
+      nextCursor: page.nextCursor,
+    };
   }
 }

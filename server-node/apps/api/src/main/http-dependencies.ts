@@ -1,3 +1,4 @@
+import type { StockMovementReader } from "@/application/ports/stock-movement-reader";
 import type { Clock } from "@/application/ports/clock";
 import type { Hasher } from "@/application/ports/hasher";
 import type { IdGenerator } from "@/application/ports/id-generator";
@@ -30,6 +31,7 @@ import { SessionIssuer } from "@/application/use-cases/sessions/session-issuer";
 import { Signup } from "@/application/use-cases/sessions/signup.use-case";
 import { LoadStockByProduct } from "@/application/use-cases/stock/load-stock-by-product.use-case";
 import { LoadStockByProducts } from "@/application/use-cases/stock/load-stock-by-products.use-case";
+import { LoadStockMovements } from "@/application/use-cases/stock/load-stock-movements.use-case";
 import { RestockProduct } from "@/application/use-cases/stock/restock-product.use-case";
 import { WriteOffStock } from "@/application/use-cases/stock/write-off-stock.use-case";
 import { ChangeUserPassword } from "@/application/use-cases/user/change-user-password.use-case";
@@ -73,6 +75,8 @@ export interface HttpDependenciesInput {
   repositories: Repositories;
   /** Carrinhos (Redis): fora da UnitOfWork do Postgres. */
   carts: CartRepository;
+  /** Leitura do extrato de estoque (não é repositório de agregado). */
+  stockMovements: StockMovementReader;
   /** Para os casos de uso que gravam mais de um agregado (ex.: produto + saldo de estoque). */
   unitOfWork: UnitOfWork;
   idGenerator: IdGenerator;
@@ -93,6 +97,7 @@ export interface HttpDependenciesInput {
 export function createHttpDependencies({
   repositories,
   carts,
+  stockMovements,
   unitOfWork,
   idGenerator,
   tokens,
@@ -140,28 +145,31 @@ export function createHttpDependencies({
       products: new ProductController({
         create: new CreateProduct(unitOfWork, idGenerator, clock),
         update: new UpdateProduct(products, categories, clock),
-        list: new LoadProducts(products),
-        findById: new LoadProductById(products),
-        findBySku: new LoadProductBySku(products),
+        list: new LoadProducts(products, stock),
+        findById: new LoadProductById(products, stock),
+        findBySku: new LoadProductBySku(products, stock),
       }),
       orders: new OrderController({
-        place: new PlaceOrder(
+        place: new PlaceOrder({
           carts,
           products,
+          orders,
+          idempotencyKeys: repositories.idempotencyKeys,
           unitOfWork,
-          new OrderPricingService(),
-          new StockAllocationService(),
+          pricing: new OrderPricingService(),
+          allocation: new StockAllocationService(),
           idGenerator,
           clock,
-        ),
+        }),
         list: new LoadOrders(orders),
         findById: new LoadOrderById(orders),
       }),
       stock: new StockController({
         findByProduct: new LoadStockByProduct(stock),
         findByProducts: new LoadStockByProducts(stock),
-        restock: new RestockProduct(stock, clock),
-        writeOff: new WriteOffStock(stock, clock),
+        movements: new LoadStockMovements(stock, stockMovements),
+        restock: new RestockProduct(unitOfWork, clock),
+        writeOff: new WriteOffStock(unitOfWork, clock),
       }),
       carts: new CartController({
         load: new LoadCart(carts),

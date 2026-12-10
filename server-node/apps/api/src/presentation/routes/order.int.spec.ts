@@ -113,6 +113,46 @@ describe("rotas de pedidos", () => {
       expect(res.json()).toMatchObject({ code: "invalid_value", field: "CardLast4" });
     });
 
+    describe("Idempotency-Key", () => {
+      const checkoutWithKey = (key: string, cardLast4 = "0001") =>
+        app.inject({
+          method: "POST",
+          url: "/orders",
+          headers: { ...store(ANA), "idempotency-key": key },
+          payload: { cardLast4 },
+        });
+
+      it("repetir com a mesma chave → 201 com o mesmo pedido e Idempotent-Replayed, sem outro pedido", async () => {
+        const first = await checkoutWithKey("checkout-1");
+        expect(first.statusCode).toBe(201);
+        expect(first.headers).not.toHaveProperty("idempotent-replayed");
+
+        const again = await checkoutWithKey("checkout-1");
+
+        expect(again.statusCode).toBe(201);
+        expect(again.headers["idempotent-replayed"]).toBe("true");
+        expect(again.json()).toEqual(first.json());
+        expect(orders.items).toHaveLength(3); // os 2 existentes + 1
+        expect(outbox.items).toHaveLength(1);
+      });
+
+      it("mesma chave com outro cartão → 422 (idempotency_key_reused)", async () => {
+        await checkoutWithKey("checkout-1");
+
+        const res = await checkoutWithKey("checkout-1", "0002");
+
+        expect(res.statusCode).toBe(422);
+        expect(res.json()).toMatchObject({ code: "idempotency_key_reused" });
+      });
+
+      it("chave vazia → 400 no header", async () => {
+        const res = await checkoutWithKey("");
+
+        expect(res.statusCode).toBe(400);
+        expect(res.json()).toMatchObject({ code: "VALIDATION_ERROR", location: "headers" });
+      });
+    });
+
     it("sem cardLast4 → 400", async () => {
       const res = await app.inject({ method: "POST", url: "/orders", headers: store(ANA), payload: {} });
 

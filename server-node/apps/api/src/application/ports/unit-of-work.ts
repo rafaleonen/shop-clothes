@@ -1,5 +1,7 @@
 import type { Either } from "@/core/either";
+import type { IdempotencyRepository } from "./idempotency";
 import type { InboxRepository } from "./inbox";
+import type { JobLock } from "./job-lock";
 import type { OutboxRepository } from "./outbox";
 import type { CategoryRepository } from "@/domain/repositories/category.repository";
 import type { OrderRepository } from "@/domain/repositories/order.repository";
@@ -20,6 +22,10 @@ export interface Repositories {
   outbox: OutboxRepository;
   /** Mensagens já processadas por cada consumer (idempotência). */
   inbox: InboxRepository;
+  /** Idempotency-Key das requisições HTTP, gravada junto com o efeito. */
+  idempotencyKeys: IdempotencyRepository;
+  /** Exclusão mútua entre réplicas para rotinas periódicas (lock da transação). */
+  jobLocks: JobLock;
 }
 
 /**

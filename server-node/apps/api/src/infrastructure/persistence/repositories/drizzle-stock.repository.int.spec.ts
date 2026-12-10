@@ -229,6 +229,54 @@ describe("DrizzleStockRepository", () => {
     });
   });
 
+  describe("findBy...ForUpdate (lock pessimista)", () => {
+    beforeEach(async () => {
+      expectRight(await repository.create(stockOf(SHIRT_ID)));
+      expectRight(await repository.create(stockOf(PANTS_ID, 2)));
+    });
+
+    it("devolve os saldos em ordem de product_id, sem repetir; lista vazia → []", async () => {
+      const found = await database.db.transaction((tx) =>
+        new DrizzleStockRepository(tx).findByProductsForUpdate([PANTS_ID, SHIRT_ID, PANTS_ID, MISSING_ID]),
+      );
+
+      expect(found.map((s) => s.productId)).toEqual([SHIRT_ID, PANTS_ID].sort());
+      expect(await repository.findByProductsForUpdate([])).toEqual([]);
+      expect(await repository.findByProductForUpdate(MISSING_ID)).toBeNull();
+    });
+
+    it("outra transação que trava a mesma linha espera o commit e lê o saldo já atualizado", async () => {
+      let release!: () => void;
+      const holding = new Promise<void>((resolve) => (release = resolve));
+      let locked!: () => void;
+      const firstLocked = new Promise<void>((resolve) => (locked = resolve));
+
+      const first = database.db.transaction(async (tx) => {
+        const repo = new DrizzleStockRepository(tx);
+        const item = await repo.findByProductForUpdate(SHIRT_ID);
+        locked();
+        await holding;
+        expectRight(item!.reserve(ORDER_1, quantity(3), T1));
+        expectRight(await repo.update(item!));
+      });
+      await firstLocked;
+
+      let secondRead = false;
+      const second = database.db.transaction(async (tx) => {
+        const item = await new DrizzleStockRepository(tx).findByProductForUpdate(SHIRT_ID);
+        secondRead = true;
+        return item;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(secondRead).toBe(false); // esperando o lock
+
+      release();
+      await first;
+
+      expect((await second)?.reserved.value).toBe(3);
+    });
+  });
+
   describe("update", () => {
     beforeEach(async () => {
       expectRight(await repository.create(stockOf(SHIRT_ID)));

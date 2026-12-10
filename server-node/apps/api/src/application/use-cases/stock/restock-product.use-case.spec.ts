@@ -10,42 +10,33 @@ import {
 import type { StockUpdateError } from "@/domain/repositories/stock.repository";
 import { makeStockItem } from "@test/factories/make-stock-item";
 import { FixedClock } from "@test/fakes/fixed-clock";
+import { InMemoryUnitOfWork } from "@test/fakes/in-memory-unit-of-work";
 import { expectLeft, expectRight } from "@test/helpers/either";
 import { stockLevel } from "@test/helpers/value-objects";
 import { InMemoryStockRepository } from "@test/repositories/in-memory-stock.repository";
-import { MAX_STOCK_UPDATE_ATTEMPTS } from "./update-stock-with-retry";
 import { RestockProduct } from "./restock-product.use-case";
 
 const NOW = new Date("2026-01-01T10:00:00Z");
 
-/** Simula checkouts concorrentes: os primeiros `conflicts` updates falham. */
+/** Uma escrita sem lock alterou o saldo: o update falha pela version (o que o lock impede). */
 class ConflictingStockRepository extends InMemoryStockRepository {
-  updates = 0;
-  constructor(
-    stockItems: StockItem[],
-    private conflicts: number,
-  ) {
-    super(stockItems);
-  }
-
   override update(stockItem: StockItem): Promise<Either<StockUpdateError, void>> {
-    this.updates++;
-    if (this.conflicts > 0) {
-      this.conflicts--;
-      stockItem.pullMovements();
-      return Promise.resolve(
-        left(new StockVersionConflictError(stockItem.productId, stockItem.version)),
-      );
-    }
-    return super.update(stockItem);
+    stockItem.pullMovements();
+    return Promise.resolve(
+      left(new StockVersionConflictError(stockItem.productId, stockItem.version)),
+    );
   }
 }
 
 describe("RestockProduct", () => {
   let stock: InMemoryStockRepository;
 
-  const restock = (quantity: number, repository = stock) =>
-    new RestockProduct(repository, new FixedClock(NOW)).execute({ productId: "product-1", quantity });
+  let uow: InMemoryUnitOfWork;
+
+  const restock = (quantity: number, repository = stock) => {
+    uow = new InMemoryUnitOfWork({ stock: repository });
+    return new RestockProduct(uow, new FixedClock(NOW)).execute({ productId: "product-1", quantity });
+  };
 
   beforeEach(() => {
     stock = new InMemoryStockRepository([
@@ -74,19 +65,19 @@ describe("RestockProduct", () => {
     expect(expectLeft(await restock(1))).toBeInstanceOf(StockItemNotFoundError);
   });
 
-  it("conflito de versão: recarrega e tenta de novo", async () => {
-    const conflicting = new ConflictingStockRepository(stock.items, 1);
+  it("trava o saldo (lock pessimista) e grava numa transação", async () => {
+    expectRight(await restock(5));
 
-    expect(expectRight(await restock(5, conflicting)).onHand.value).toBe(15);
-    expect(conflicting.updates).toBe(2);
-    expect(conflicting.movements).toHaveLength(1);
+    expect(stock.locks).toEqual(["product-1"]);
+    expect(uow).toMatchObject({ commits: 1, rollbacks: 0 });
   });
 
-  it(`conflito em todas as ${MAX_STOCK_UPDATE_ATTEMPTS} tentativas → StockVersionConflictError`, async () => {
-    const conflicting = new ConflictingStockRepository(stock.items, MAX_STOCK_UPDATE_ATTEMPTS);
+  it("conflito de version (escrita sem lock): devolve o erro sem tentar de novo, com rollback", async () => {
+    const conflicting = new ConflictingStockRepository(stock.items);
 
     expect(expectLeft(await restock(5, conflicting))).toBeInstanceOf(StockVersionConflictError);
     expect((await conflicting.findByProduct("product-1"))?.onHand.value).toBe(10);
-    expect(conflicting.updates).toBe(MAX_STOCK_UPDATE_ATTEMPTS);
+    expect(conflicting.movements).toEqual([]);
+    expect(uow).toMatchObject({ commits: 0, rollbacks: 1 });
   });
 });

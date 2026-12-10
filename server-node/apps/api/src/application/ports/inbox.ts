@@ -26,4 +26,10 @@ export interface InboxRepository {
    * O conflito não aborta a transação, então dá para continuar usando-a depois de um false.
    */
   register(message: InboxMessage): Promise<boolean>;
+  /**
+   * Retenção: apaga até `limit` registros processados antes de `cutoff` e devolve quantos.
+   * Uma mensagem reentregue depois disso seria processada de novo: a retenção precisa ser maior
+   * que a janela de reentrega (retries e reprocessamento da DLQ).
+   */
+  deleteProcessedBefore(cutoff: Date, limit: number): Promise<number>;
 }

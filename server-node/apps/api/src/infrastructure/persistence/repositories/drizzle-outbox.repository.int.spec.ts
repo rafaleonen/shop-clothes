@@ -286,4 +286,28 @@ describe("DrizzleOutboxRepository", () => {
       expect(next).toEqual([]);
     });
   });
+
+  describe("deletePublishedBefore (retenção)", () => {
+    const CUTOFF = new Date("2026-01-08T00:00:00Z");
+
+    beforeEach(async () => {
+      await repository.add("order", [event(1, T1), event(2, T2), event(3, T3), event(4, T3)]);
+      await repository.markPublished([event(1, T1).eventId, event(2, T2).eventId], PUBLISHED_AT); // velhas
+      await repository.markPublished([event(3, T3).eventId], CUTOFF); // no corte: fica
+      // event 4: pendente, mais antiga que o corte, nunca é apagada.
+    });
+
+    it("apaga só as publicadas antes do corte e devolve quantas", async () => {
+      expect(await repository.deletePublishedBefore(CUTOFF, 100)).toBe(2);
+
+      expect((await rows()).map((r) => r.id).sort()).toEqual([event(3, T3).eventId, event(4, T3).eventId]);
+    });
+
+    it("respeita o limite do lote", async () => {
+      expect(await repository.deletePublishedBefore(CUTOFF, 1)).toBe(1);
+      expect(await repository.deletePublishedBefore(CUTOFF, 1)).toBe(1);
+      expect(await repository.deletePublishedBefore(CUTOFF, 1)).toBe(0);
+      expect(await rows()).toHaveLength(2);
+    });
+  });
 });

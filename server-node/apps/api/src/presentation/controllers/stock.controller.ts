@@ -1,11 +1,14 @@
 import type { FastifyReply } from "fastify";
 import type { LoadStockByProduct } from "@/application/use-cases/stock/load-stock-by-product.use-case";
 import type { LoadStockByProducts } from "@/application/use-cases/stock/load-stock-by-products.use-case";
+import type { LoadStockMovements } from "@/application/use-cases/stock/load-stock-movements.use-case";
 import type { RestockProduct } from "@/application/use-cases/stock/restock-product.use-case";
 import type { WriteOffStock } from "@/application/use-cases/stock/write-off-stock.use-case";
 import { handleDomainError } from "@/presentation/errors/error-handler";
+import { presentPage } from "@/presentation/presenters/page.presenter";
 import { StockPresenter } from "@/presentation/presenters/stock.presenter";
 import type {
+  ListStockMovementsQuery,
   ListStockQuery,
   StockAdjustmentBody,
   StockProductParams,
@@ -14,6 +17,7 @@ import type {
 export interface StockUseCases {
   findByProduct: LoadStockByProduct;
   findByProducts: LoadStockByProducts;
+  movements: LoadStockMovements;
   restock: RestockProduct;
   writeOff: WriteOffStock;
 }
@@ -32,6 +36,21 @@ export class StockController {
     if (result.isLeft()) return handleDomainError(result.value, reply);
 
     return StockPresenter.toHttp(result.value);
+  }
+
+  async movements(
+    { productId }: StockProductParams,
+    { cursor, pageSize }: ListStockMovementsQuery,
+    reply: FastifyReply,
+  ) {
+    const result = await this.useCases.movements.execute({
+      productId,
+      pageSize,
+      ...(cursor !== undefined && { cursor }),
+    });
+    if (result.isLeft()) return handleDomainError(result.value, reply);
+
+    return presentPage(result.value, pageSize, (movement) => StockPresenter.movementToHttp(movement));
   }
 
   async restock({ productId }: StockProductParams, { quantity }: StockAdjustmentBody, reply: FastifyReply) {

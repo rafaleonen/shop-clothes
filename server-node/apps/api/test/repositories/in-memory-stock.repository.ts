@@ -26,6 +26,9 @@ import type { InMemoryProductRepository } from "./in-memory-product.repository";
  * - FK do produto (stock_product_id_fkey) → ProductNotFoundError, **só se** receber o
  *   repositório de produtos;
  * - findByProducts sem ordem garantida (ordem de inserção);
+ * - findBy...ForUpdate não trava nada (não há concorrência em memória): devolve como o Postgres
+ *   (ordem de productId) e registra em `locks` o que foi pedido, para o teste conferir que o
+ *   caso de uso travou o saldo antes de alterar. A fila de verdade é testada no Postgres;
  * - `Rollbackable`: um rollback da InMemoryUnitOfWork desfaz saldos e movimentos do `run`.
  */
 export class InMemoryStockRepository implements StockRepository, Rollbackable {
@@ -43,6 +46,9 @@ export class InMemoryStockRepository implements StockRepository, Rollbackable {
   get items(): StockItem[] {
     return [...this.rows.values()].map((s) => clone(s));
   }
+
+  /** Produtos pedidos com lock (findBy...ForUpdate), na ordem dos pedidos. */
+  readonly locks: string[] = [];
 
   /** Movimentos gravados (append-only), na ordem de gravação. */
   get movements(): StockMovement[] {
@@ -70,6 +76,18 @@ export class InMemoryStockRepository implements StockRepository, Rollbackable {
         .filter((s) => wanted.has(s.productId))
         .map((s) => clone(s)),
     );
+  }
+
+  findByProductForUpdate(productId: string): Promise<StockItem | null> {
+    this.locks.push(productId);
+    return this.findByProduct(productId);
+  }
+
+  async findByProductsForUpdate(productIds: string[]): Promise<StockItem[]> {
+    const unique = [...new Set(productIds)].sort();
+    this.locks.push(...unique);
+    const found = await this.findByProducts(unique);
+    return found.sort((a, b) => a.productId.localeCompare(b.productId));
   }
 
   async create(
