@@ -64,7 +64,7 @@ Os três compose usam os mesmos nomes de serviço (`api`, `worker`, `payment`, `
 | api           | Dona do Postgres. Catálogo, carrinho (Redis), checkout, pedidos, SSE de status                                                        |
 | worker        | Mesma imagem da api, outro comando. Relay do outbox, retenção e os consumers: consome `order.created`, chama o payment via HTTP com idempotency key e aplica `PAID` / `PAYMENT_FAILED`; consome `delivery.*` e aplica envio, entrega ou falha; no `order.delivery_failed`, estorna e aplica `REFUNDED`; best-sellers e liberação de estoque |
 | payment       | Simula gateway de pagamento, com taxa de falha e latência configuráveis. Assíncrono: aceita com 202 (`PENDING`) e avisa o resultado por webhook (`POST` em `WEBHOOK_URL`, com retry). _(A rota de webhook da api e a adaptação do worker ainda não existem.)_ |
-| delivery      | Consome `order.paid`, espera alguns minutos (fila com TTL + dead-letter exchange) e publica `delivery.shipped` / `delivery.delivered` (ou `delivery.failed`) |
+| delivery      | Consome `order.paid`, publica `delivery.shipped` na hora e, depois de 3 a 5 min (filas de espera com TTL + dead-letter exchange, uma por atraso), `delivery.delivered`. O simulador Node sempre entrega (não emite `delivery.failed`) |
 | notifications | Escuta `order.*` e notifica por email (Mailpit) e push no celular (ntfy) através de uma interface `Notifier`                          |
 
 ## Bibliotecas por stack
@@ -107,7 +107,8 @@ Os três compose usam os mesmos nomes de serviço (`api`, `worker`, `payment`, `
 - `inbox_messages` (`message_id`, `consumer`, `processed_at`, PK composta): inserida com `ON CONFLICT DO NOTHING` na mesma transação do efeito de negócio; se não inseriu, é duplicata e só dá `ack`.
 - `idempotency_keys` (`user_id`, `scope`, `key`, `request_fingerprint`, `resource_id`, `created_at`): `Idempotency-Key` das requisições HTTP, gravada na mesma transação do efeito.
 - Retenção: uma rotina periódica apaga, em lotes, o outbox já publicado (7 dias), a inbox (7 dias) e as idempotency keys (24 h), uma réplica por vez (advisory lock).
-- Em ponto aberto: `delivery` e `notifications` não têm banco, então precisam de outra forma de idempotência (ex.: Redis `SET NX` no `message_id`).
+- `delivery` não tem banco: o `message_id` dos fatos é determinístico (UUID v5 de pedido + fato), então uma reentrega republica o mesmo fato e a inbox da api descarta a cópia.
+- Em ponto aberto: `notifications` não tem banco, então precisa de outra forma de idempotência (ex.: Redis `SET NX` no `message_id`).
 
 ## Fluxo do pedido
 

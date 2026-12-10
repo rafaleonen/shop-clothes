@@ -1,0 +1,106 @@
+import type { ConsumeMessage } from "amqplib";
+import { describe, expect, it } from "vitest";
+import {
+  decideOnFailure,
+  toContent,
+  toIncomingMessage,
+  toPublishOptions,
+  toRetryPublishOptions,
+  type OutgoingMessage,
+} from "./amqp-message";
+import { InvalidMessageError } from "./incoming-message";
+
+function consumeMessage(
+  properties: Partial<ConsumeMessage["properties"]> = {},
+  content = '{"ok":true}',
+): ConsumeMessage {
+  return {
+    content: Buffer.from(content),
+    fields: { deliveryTag: 1, redelivered: false, exchange: "orders", routingKey: "order.paid", consumerTag: "c" },
+    properties: {
+      messageId: "evt-1",
+      headers: { "aggregate-id": "order-1" },
+      ...properties,
+    } as ConsumeMessage["properties"],
+  };
+}
+
+const outgoing: OutgoingMessage = {
+  messageId: "id-1",
+  type: "delivery.shipped",
+  aggregateId: "order-1",
+  occurredAt: new Date("2026-01-01T10:00:00.500Z"),
+  payload: { shippedAt: "2026-01-01T10:00:00.500Z" },
+  traceparent: "00-abc-def-01",
+};
+
+describe("toPublishOptions / toContent", () => {
+  it("monta as propriedades do contrato (contracts/events/README.md)", () => {
+    expect(toPublishOptions(outgoing)).toEqual({
+      messageId: "id-1",
+      type: "delivery.shipped",
+      timestamp: 1767261600, // segundos, truncado
+      contentType: "application/json",
+      persistent: true,
+      appId: "delivery",
+      headers: { "aggregate-id": "order-1", traceparent: "00-abc-def-01" },
+    });
+    expect(JSON.parse(toContent(outgoing).toString())).toEqual(outgoing.payload);
+  });
+
+  it("sem traceparent: o header não vai", () => {
+    const { traceparent: _ignored, ...withoutTrace } = outgoing;
+    expect(toPublishOptions(withoutTrace).headers).toEqual({ "aggregate-id": "order-1" });
+  });
+});
+
+describe("toIncomingMessage", () => {
+  it("traduz id, routing key, agregado, corpo e headers", () => {
+    expect(toIncomingMessage(consumeMessage())).toEqual({
+      messageId: "evt-1",
+      routingKey: "order.paid",
+      aggregateId: "order-1",
+      body: { ok: true },
+      headers: { "aggregate-id": "order-1" },
+    });
+  });
+
+  it.each([
+    ["sem messageId", consumeMessage({ messageId: undefined })],
+    ["sem aggregate-id", consumeMessage({ headers: {} })],
+    ["corpo que não é JSON", consumeMessage({}, "{oops")],
+  ])("%s → InvalidMessageError", (_case, msg) => {
+    expect(() => toIncomingMessage(msg)).toThrow(InvalidMessageError);
+  });
+});
+
+describe("toRetryPublishOptions", () => {
+  it("copia as propriedades, incrementa x-retry-count e põe o TTL", () => {
+    const msg = consumeMessage({
+      type: "order.paid",
+      headers: { "aggregate-id": "order-1", "x-retry-count": 2 },
+    });
+
+    expect(toRetryPublishOptions(msg, 5000)).toMatchObject({
+      messageId: "evt-1",
+      type: "order.paid",
+      persistent: true,
+      expiration: "5000",
+      headers: { "aggregate-id": "order-1", "x-retry-count": 3 },
+    });
+  });
+});
+
+describe("decideOnFailure", () => {
+  it("inválida → DLQ, mesmo na primeira tentativa", () => {
+    expect(decideOnFailure(new InvalidMessageError("x"), 0, 5)).toEqual({
+      action: "dead-letter",
+      reason: "invalid_message",
+    });
+  });
+
+  it("transitório → retry até o limite; depois DLQ", () => {
+    expect(decideOnFailure(new Error("x"), 4, 5)).toEqual({ action: "retry", attempt: 5 });
+    expect(decideOnFailure(new Error("x"), 5, 5)).toEqual({ action: "dead-letter", reason: "max_retries_exceeded" });
+  });
+});

@@ -35,6 +35,10 @@ Assim notifications, best-sellers e o SSE ouvem um fluxo só (`order.*`), sempre
 
 Mesmo formato de mensagem da tabela abaixo; o header `aggregate-id` é o id do pedido. Datas em ISO 8601 (UTC): são a hora do fato e viram a data da transição na api.
 
+- **`message_id` determinístico:** UUID v5 de `{orderId}:shipped` / `{orderId}:delivered` (namespace fixo em `server-node/apps/delivery/src/delivery/fact-ids.ts`). Um `order.paid` reentregue publica de novo o mesmo fato com o mesmo id, e a inbox da api descarta a cópia. Assim o delivery é idempotente sem banco.
+- **Espera da entrega:** o `delivery.shipped` sai ao consumir o `order.paid`; o `delivery.delivered`, depois de um atraso sorteado (padrão: 3 a 5 min, de 30 em 30 s). O atraso é uma fila de espera por valor (`delivery.wait.{N}s`, com `x-message-ttl` na fila e DLX para `delivery.deliver`), e não TTL por mensagem numa fila só: o RabbitMQ só expira a mensagem da frente, então uma espera longa seguraria as curtas atrás dela.
+- O simulador Node sempre entrega: não emite `delivery.failed`.
+
 ## Mensagem
 
 | Campo AMQP             | Conteúdo                                                  |
@@ -71,6 +75,10 @@ Declarar uma fila que já existe com outros argumentos falha (`PRECONDITION_FAIL
 | `api.payment` | `order.created` | api (chama `POST /payments` e aplica `PAID` / `PAYMENT_FAILED`) |
 | `api.delivery-status` | `delivery.shipped`, `delivery.delivered`, `delivery.failed` (exchange `delivery`) | api (aplica `SHIPPED` / `DELIVERED` / `DELIVERY_FAILED`) |
 | `api.refund` | `order.delivery_failed` | api (chama `POST /refunds` e aplica `REFUNDED`) |
+| `delivery.schedule` | `order.paid` | delivery (publica `delivery.shipped` e agenda a entrega numa `delivery.wait.{N}s`) |
+| `delivery.deliver` | — (recebe o que expira nas `delivery.wait.{N}s`, pela exchange padrão) | delivery (publica `delivery.delivered`) |
+
+`delivery.wait.{N}s` não segue o padrão de retry/DLQ: são filas sem consumer, com `x-message-ttl` = N s e `x-dead-letter-exchange: ""` / `x-dead-letter-routing-key: delivery.deliver`.
 
 A fila `api.delivery-status` se liga à exchange `delivery`; o retry e a DLQ continuam por `orders.dlx`.
 
