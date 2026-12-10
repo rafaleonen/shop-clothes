@@ -108,7 +108,7 @@ Os três compose usam os mesmos nomes de serviço (`api`, `worker`, `payment`, `
 - `idempotency_keys` (`user_id`, `scope`, `key`, `request_fingerprint`, `resource_id`, `created_at`): `Idempotency-Key` das requisições HTTP, gravada na mesma transação do efeito.
 - Retenção: uma rotina periódica apaga, em lotes, o outbox já publicado (7 dias), a inbox (7 dias) e as idempotency keys (24 h), uma réplica por vez (advisory lock).
 - `delivery` não tem banco: o `message_id` dos fatos é determinístico (UUID v5 de pedido + fato), então uma reentrega republica o mesmo fato e a inbox da api descarta a cópia.
-- Em ponto aberto: `notifications` não tem banco, então precisa de outra forma de idempotência (ex.: Redis `SET NX` no `message_id`).
+- `notification` não tem banco próprio: a idempotência fica no Redis, uma chave por canal e por mensagem (`notification:{email|push}:{messageId}`, TTL de 7 dias), marcada depois do envio. Como os eventos não trazem e-mail nem telefone, ele lê o dono do pedido no Postgres (`orders JOIN users`, só leitura; quem escreve continua sendo só a api). Filas `notification.email` e `notification.push`, uma por canal.
 
 ## Fluxo do pedido
 

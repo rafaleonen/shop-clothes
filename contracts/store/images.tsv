@@ -1,0 +1,13 @@
+# Imagens de seed do bucket S3 (LocalStack). Lido por infra/localstack/init-s3.sh.
+# Chave no bucket: products/<image_id>.webp
+# image_id usa o prefixo 0193a000-0003 (0000 = users, 0001 = products, 0002 = categories em contracts/db/seed.sql).
+# product_id é o mesmo de contracts/db/seed.sql.
+# image_id                              product_id                              arquivo (em contracts/store/products)
+0193a000-0003-7000-8000-000000000001	0193a000-0001-7000-8000-000000000001	camiseta-oversized-pulse.webp
+0193a000-0003-7000-8000-000000000002	0193a000-0001-7000-8000-000000000002	calca-cargo-orbit.webp
+0193a000-0003-7000-8000-000000000003	0193a000-0001-7000-8000-000000000003	tenis-volt-runner.webp
+0193a000-0003-7000-8000-000000000004	0193a000-0001-7000-8000-000000000004	camiseta-neon-grid.webp
+0193a000-0003-7000-8000-000000000005	0193a000-0001-7000-8000-000000000005	calca-jogger-drift.webp
+0193a000-0003-7000-8000-000000000006	0193a000-0001-7000-8000-000000000006	tenis-night-court.webp
+0193a000-0003-7000-8000-000000000007	0193a000-0001-7000-8000-000000000007	camiseta-essential.webp
+0193a000-0003-7000-8000-000000000008	0193a000-0001-7000-8000-000000000008	tenis-halo-low.webp

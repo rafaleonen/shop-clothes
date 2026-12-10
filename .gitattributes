@@ -1,1 +1,4 @@
 graphify-out/graph.json merge=graphify
+# Scripts rodam dentro de containers Linux: CRLF quebra o bash.
+*.sh text eol=lf
+*.tsv text eol=lf

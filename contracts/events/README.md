@@ -77,6 +77,8 @@ Declarar uma fila que já existe com outros argumentos falha (`PRECONDITION_FAIL
 | `api.refund` | `order.delivery_failed` | api (chama `POST /refunds`; `REFUNDED` chega pelo webhook) |
 | `delivery.schedule` | `order.paid` | delivery (publica `delivery.shipped` e agenda a entrega numa `delivery.wait.{N}s`) |
 | `delivery.deliver` | — (recebe o que expira nas `delivery.wait.{N}s`, pela exchange padrão) | delivery (publica `delivery.delivered`) |
+| `notification.email` | os 7 `order.*` | notification (e-mail ao dono do pedido, via SMTP) |
+| `notification.push` | os 7 `order.*` | notification (push no ntfy, tópico `phone-{phone}`) |
 
 `delivery.wait.{N}s` não segue o padrão de retry/DLQ: são filas sem consumer, com `x-message-ttl` = N s e `x-dead-letter-exchange: ""` / `x-dead-letter-routing-key: delivery.deliver`.
 

@@ -3,11 +3,11 @@
 version: "3"
 
 vars:
-  COMPOSE: docker compose -p ecommerce -f infra/compose.base.yml
+  COMPOSE: docker compose -p shop-clothes -f infra/compose.base.yml
 
 tasks:
   up:
-    desc: Sobe a infra (postgres, redis, rabbitmq, mailpit, ntfy, otel-lgtm) e aplica as migrations
+    desc: Sobe a infra (postgres, redis, rabbitmq, mailpit, ntfy, otel-lgtm, localstack) e aplica as migrations
     cmds:
       - "{{.COMPOSE}} up -d --build"
 
@@ -41,6 +41,23 @@ tasks:
     desc: Recria os dados de desenvolvimento (contracts/db/seed.sql); roda as migrations antes
     cmds:
       - "{{.COMPOSE}} run --rm seed"
+
+  s3:seed:
+    desc: Reenvia as imagens de contracts/store/images.tsv para o S3 (LocalStack); o up já faz isso sozinho
+    cmds:
+      # Caminho dentro do sh -c: o Git Bash converteria um argumento /etc/... em C:/Program Files/Git/etc/...
+      - "{{.COMPOSE}} exec localstack sh -c 'bash /etc/localstack/init/ready.d/init-s3.sh'"
+
+  s3:ls:
+    desc: Lista os objetos do bucket de imagens
+    cmds:
+      - "{{.COMPOSE}} exec localstack sh -c 'awslocal s3 ls --recursive s3://$S3_BUCKET'"
+
+  seed:
+    desc: Roda o seed do banco e o das imagens
+    cmds:
+      - task: db:seed
+      - task: s3:seed
 
   db:psql:
     desc: Abre um psql no banco
