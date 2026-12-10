@@ -27,6 +27,10 @@ const envSchema = z.object({
   // Tentativas extras antes da DLQ, e o intervalo entre elas.
   RABBITMQ_MAX_RETRIES: z.coerce.number().int().nonnegative().default(5),
   RABBITMQ_RETRY_DELAY_MS: z.coerce.number().int().positive().default(5000),
+  // Serviço payment (contracts/payment.openapi.yaml), chamado pelo worker. Sem resposta dentro do
+  // timeout = indisponível: a mensagem volta pelo retry e chama de novo com a mesma idempotency key.
+  PAYMENT_URL: z.url().default("http://localhost:8081"),
+  PAYMENT_TIMEOUT_MS: z.coerce.number().int().positive().default(3000),
   // JWT (HS256): chave em hex, com pelo menos 32 bytes. O padrão só serve para dev local
   // (projeto sem deploy); gere outra com `openssl rand -hex 32`.
   JWT_SECRET: z

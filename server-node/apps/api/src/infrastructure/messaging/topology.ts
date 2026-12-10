@@ -11,6 +11,9 @@ import type { Channel } from "amqplib";
  *                            ▲        │
  *          (expira, volta)   │        │ falha transitória
  *                            └── api.best-sellers.retry ◀┘
+ *
+ * O delivery publica os próprios fatos em outra exchange (`delivery`, routing keys `delivery.*`);
+ * a fila `api.delivery-status` se liga a ela. Retry e DLQ seguem iguais (DLX `orders.dlx`).
  */
 
 export const Exchanges = {
@@ -18,6 +21,8 @@ export const Exchanges = {
   Orders: "orders",
   /** Para onde vão as mensagens rejeitadas (nack sem requeue). */
   OrdersDeadLetter: "orders.dlx",
+  /** Fatos da entrega, publicados pelo serviço delivery. Topic. A api só consome. */
+  Delivery: "delivery",
 } as const;
 
 /** Routing keys = nomes dos eventos de domínio (OrderPaid.name...). */
@@ -31,6 +36,13 @@ export const RoutingKeys = {
   OrderRefunded: "order.refunded",
 } as const;
 
+/** Routing keys da exchange `delivery` (publicadas pelo delivery). */
+export const DeliveryRoutingKeys = {
+  Shipped: "delivery.shipped",
+  Delivered: "delivery.delivered",
+  Failed: "delivery.failed",
+} as const;
+
 export const Headers = {
   AggregateId: "aggregate-id",
   RetryCount: "x-retry-count",
@@ -41,8 +53,10 @@ export const Headers = {
 export interface QueueDefinition {
   /** Convenção: "{serviço}.{finalidade}" ("api.best-sellers"). Uma fila por finalidade. */
   readonly queue: string;
-  /** Routing keys (ou padrões topic) ligadas à exchange de pedidos. */
+  /** Routing keys (ou padrões topic) ligadas à exchange (`exchange`). */
   readonly bindings: readonly string[];
+  /** Exchange de onde vêm as mensagens. Padrão: `orders`. */
+  readonly exchange?: string;
 }
 
 export const retryQueueOf = (queue: string) => `${queue}.retry`;
@@ -54,6 +68,7 @@ export async function assertExchanges(channel: Channel): Promise<void> {
   await channel.assertExchange(Exchanges.OrdersDeadLetter, "direct", {
     durable: true,
   });
+  await channel.assertExchange(Exchanges.Delivery, "topic", { durable: true });
 }
 
 /**
@@ -72,7 +87,7 @@ export async function assertQueueTopology(
   channel: Channel,
   definition: QueueDefinition,
 ): Promise<void> {
-  const { queue, bindings } = definition;
+  const { queue, bindings, exchange = Exchanges.Orders } = definition;
   const dlq = deadLetterQueueOf(queue);
 
   await assertExchanges(channel);
@@ -96,6 +111,6 @@ export async function assertQueueTopology(
     },
   });
   for (const routingKey of bindings) {
-    await channel.bindQueue(queue, Exchanges.Orders, routingKey);
+    await channel.bindQueue(queue, exchange, routingKey);
   }
 }

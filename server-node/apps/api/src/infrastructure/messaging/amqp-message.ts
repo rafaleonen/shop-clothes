@@ -1,7 +1,11 @@
 import type { ConsumeMessage, Options } from "amqplib";
 import { left, right, type Either } from "@/core/either";
 import type { OutboundMessage } from "@/application/ports/event-publisher";
-import { InvalidMessageError, type IncomingMessage } from "./incoming-message";
+import {
+  InvalidMessageError,
+  retryCountFromHeaders,
+  type IncomingMessage,
+} from "./incoming-message";
 import { Exchanges, Headers } from "./topology";
 
 // Funções puras de tradução entre o nosso formato e o do amqplib. Sem I/O:
@@ -77,8 +81,7 @@ export function toIncomingMessage(
 
 /** Quantas vezes esta mensagem já voltou do retry (0 na primeira entrega). */
 export function retryCountOf(msg: ConsumeMessage): number {
-  const raw: unknown = msg.properties.headers?.[Headers.RetryCount];
-  return typeof raw === "number" && Number.isInteger(raw) && raw > 0 ? raw : 0;
+  return retryCountFromHeaders(msg.properties.headers);
 }
 
 /** Cópia da mensagem para a fila de retry, com o contador incrementado e TTL. */

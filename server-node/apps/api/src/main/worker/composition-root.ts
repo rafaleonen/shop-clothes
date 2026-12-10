@@ -1,4 +1,12 @@
 import type { Logger } from "@/application/ports/logger";
+import { DeliverOrder } from "@/application/use-cases/order/deliver-order.use-case";
+import { MarkOrderDeliveryFailed } from "@/application/use-cases/order/mark-order-delivery-failed.use-case";
+import { MarkOrderPaid } from "@/application/use-cases/order/mark-order-paid.use-case";
+import { MarkOrderPaymentFailed } from "@/application/use-cases/order/mark-order-payment-failed.use-case";
+import { MarkOrderRefunded } from "@/application/use-cases/order/mark-order-refunded.use-case";
+import { ShipOrder } from "@/application/use-cases/order/ship-order.use-case";
+import { ProcessOrderPayment } from "@/application/use-cases/payment/process-order-payment.use-case";
+import { RefundOrder } from "@/application/use-cases/payment/refund-order.use-case";
 import { RecordBestSellersOnOrderPaid } from "@/application/use-cases/best-sellers/record-best-sellers-on-order-paid.use-case";
 import {
   PURGE_EXPIRED_RECORDS_JOB,
@@ -8,6 +16,18 @@ import { PublishOutboxBatch } from "@/application/use-cases/outbox/publish-outbo
 import { ReleaseStockOnPaymentFailed } from "@/application/use-cases/stock/release-stock-on-payment-failed.use-case";
 import { StockAllocationService } from "@/domain/services/stock-allocation.service";
 import type { Config } from "@/infrastructure/config/env";
+import {
+  DeliveryStatusConsumer,
+  deliveryStatusQueue,
+} from "@/infrastructure/messaging/consumers/delivery-status.consumer";
+import {
+  OrderCreatedPaymentConsumer,
+  orderCreatedPaymentQueue,
+} from "@/infrastructure/messaging/consumers/order-created-payment.consumer";
+import {
+  OrderDeliveryFailedRefundConsumer,
+  orderDeliveryFailedRefundQueue,
+} from "@/infrastructure/messaging/consumers/order-delivery-failed-refund.consumer";
 import {
   OrderPaidBestSellersConsumer,
   orderPaidBestSellersQueue,
@@ -20,6 +40,7 @@ import { OutboxRelay } from "@/infrastructure/messaging/outbox-relay";
 import { connectRabbitMq } from "@/infrastructure/messaging/rabbitmq-connection";
 import { RabbitMqConsumer } from "@/infrastructure/messaging/rabbitmq-consumer";
 import { RabbitMqPublisher } from "@/infrastructure/messaging/rabbitmq-publisher";
+import { HttpPaymentGateway } from "@/infrastructure/payment/http-payment-gateway";
 import { RedisBestSellersRanking } from "@/infrastructure/redis/read-models/redis-best-sellers-ranking";
 import { PeriodicJob } from "@/infrastructure/scheduling/periodic-job";
 import { createSharedResources } from "../shared-resources";
@@ -39,7 +60,9 @@ export interface Worker {
  * Composition root do worker: tudo o que roda em segundo plano, fora do HTTP. Mesma imagem e
  * mesmo código da api, outro processo (`pnpm dev:worker`, `node dist/worker.js`):
  * - **relay do outbox**: publica no RabbitMQ o que os casos de uso gravaram em outbox_messages;
- * - **consumers**: best-sellers (`order.paid`) e liberação de estoque (`order.payment_failed`);
+ * - **consumers**: pagamento (`order.created` → payment → PAID / PAYMENT_FAILED), status da entrega
+ *   (`delivery.*` → SHIPPED / DELIVERED / DELIVERY_FAILED), estorno (`order.delivery_failed` →
+ *   payment → REFUNDED), best-sellers (`order.paid`) e liberação de estoque (`order.payment_failed`);
  * - **retenção**: apaga outbox publicado, inbox e idempotency keys vencidas (a cada 1 h).
  *
  * Várias réplicas podem rodar juntas: o relay pega lotes com `FOR UPDATE SKIP LOCKED`, os
@@ -47,7 +70,15 @@ export interface Worker {
  */
 export async function createWorker(config: Config): Promise<Worker> {
   const shared = await createSharedResources(config, "api-worker");
-  const { logger, clock, redis, unitOfWork } = shared;
+  const { logger, clock, redis, repositories, unitOfWork } = shared;
+
+  // ---- Casos de uso das transições do pedido (todos pela inbox + outbox). ----
+  const transitions = { unitOfWork, clock, logger };
+  const allocation = new StockAllocationService();
+  const paymentGateway = new HttpPaymentGateway({
+    baseUrl: config.PAYMENT_URL,
+    timeoutMs: config.PAYMENT_TIMEOUT_MS,
+  });
 
   // ---- RabbitMQ: o publisher para o relay e um consumer por fila. ----
   const consumerOptions = {
@@ -57,6 +88,39 @@ export async function createWorker(config: Config): Promise<Worker> {
   };
   const publisher = new RabbitMqPublisher();
   const consumers = [
+    new RabbitMqConsumer(
+      orderCreatedPaymentQueue,
+      new OrderCreatedPaymentConsumer(
+        new ProcessOrderPayment(
+          paymentGateway,
+          new MarkOrderPaid(transitions, allocation),
+          new MarkOrderPaymentFailed(transitions),
+          clock,
+          logger,
+        ),
+        consumerOptions.maxRetries,
+      ),
+      consumerOptions,
+      logger,
+    ),
+    new RabbitMqConsumer(
+      deliveryStatusQueue,
+      new DeliveryStatusConsumer(
+        new ShipOrder(transitions),
+        new DeliverOrder(transitions),
+        new MarkOrderDeliveryFailed(transitions),
+      ),
+      consumerOptions,
+      logger,
+    ),
+    new RabbitMqConsumer(
+      orderDeliveryFailedRefundQueue,
+      new OrderDeliveryFailedRefundConsumer(
+        new RefundOrder(repositories.orders, paymentGateway, new MarkOrderRefunded(transitions)),
+      ),
+      consumerOptions,
+      logger,
+    ),
     new RabbitMqConsumer(
       orderPaidBestSellersQueue,
       new OrderPaidBestSellersConsumer(
@@ -68,7 +132,7 @@ export async function createWorker(config: Config): Promise<Worker> {
     new RabbitMqConsumer(
       orderPaymentFailedStockReleaseQueue,
       new OrderPaymentFailedStockReleaseConsumer(
-        new ReleaseStockOnPaymentFailed(unitOfWork, new StockAllocationService(), clock, logger),
+        new ReleaseStockOnPaymentFailed(unitOfWork, allocation, clock, logger),
       ),
       consumerOptions,
       logger,

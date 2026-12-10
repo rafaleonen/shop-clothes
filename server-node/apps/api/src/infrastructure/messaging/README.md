@@ -62,7 +62,7 @@ Fora desta pasta, mas parte do fluxo:
 | `orders` | topic | Todos os eventos de pedido. Routing key = nome do evento (`order.paid`) |
 | `orders.dlx` | direct | Dead-letter: recebe o `nack` sem requeue e entrega na `.dlq` da fila |
 
-Routing keys (`RoutingKeys`): `order.created`, `order.paid`, `order.payment_failed`, `order.shipped`, `order.delivered`, `order.delivery_failed`, `order.refunded`. São o `name` de cada evento de domínio (`domain/events/order.events.ts`).
+Routing keys (`RoutingKeys`): `order.created`, `order.paid`, `order.payment_failed`, `order.shipped`, `order.delivered`, `order.delivery_failed`, `order.refunded`. São o `name` de cada evento de domínio (`domain/events/order.events.ts`). Da exchange `delivery` (`DeliveryRoutingKeys`, publicadas pelo delivery): `delivery.shipped`, `delivery.delivered`, `delivery.failed`.
 
 Para cada `QueueDefinition` (`{ queue, bindings }`), `assertQueueTopology` declara três filas:
 
@@ -187,6 +187,11 @@ O `consumer` da inbox é o nome da fila: a mesma mensagem é processada **uma ve
 | --- | --- | --- | --- | --- | --- |
 | `api.best-sellers` | `order.paid` | `OrderPaidBestSellersConsumer` | `RecordBestSellersOnOrderPaid` | `SET NX` no Redis | payload inválido → DLQ; Redis fora → retry |
 | `api.stock-release` | `order.payment_failed` | `OrderPaymentFailedStockReleaseConsumer` | `ReleaseStockOnPaymentFailed` (compensação da saga) | inbox + unique `(order_id, product_id, type)` em `stock_movements` | payload inválido, `OrderNotFoundError`, `InvalidStockOperationError` → DLQ; `StockVersionConflictError` (depois das 3 tentativas do caso de uso) → retry |
+| `api.payment` | `order.created` | `OrderCreatedPaymentConsumer` | `ProcessOrderPayment` → `MarkOrderPaid` / `MarkOrderPaymentFailed` | idempotency key `payment:{orderId}` no payment + inbox | payload inválido, pedido inexistente, transição inválida, payment 4xx → DLQ; payment fora do ar, `OrderVersionConflictError` → retry; última tentativa com payment fora do ar → `PAYMENT_FAILED` e ack |
+| `api.delivery-status` | `delivery.shipped` / `.delivered` / `.failed` (exchange `delivery`) | `DeliveryStatusConsumer` | `ShipOrder` / `DeliverOrder` / `MarkOrderDeliveryFailed` | inbox (+ `already_applied`) | payload inválido, routing key desconhecida, pedido inexistente → DLQ; transição inválida (fora de ordem) e `OrderVersionConflictError` → retry |
+| `api.refund` | `order.delivery_failed` | `OrderDeliveryFailedRefundConsumer` | `RefundOrder` → `MarkOrderRefunded` | idempotency key `refund:{orderId}` no payment + inbox | payload inválido, pedido inexistente ou fora de `DELIVERY_FAILED`, payment 4xx → DLQ; payment fora do ar, `OrderVersionConflictError` → retry |
+
+O mapeamento comum de erros de transição fica em `consumers/order-transition-failure.ts` (`failOnTransitionError`, `rethrowGatewayError`). `QueueDefinition.exchange` escolhe a exchange da fila (padrão `orders`); retry e DLQ são iguais para as duas.
 
 ## 8. Como criar um consumer novo
 

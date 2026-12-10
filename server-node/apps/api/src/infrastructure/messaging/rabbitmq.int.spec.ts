@@ -14,7 +14,7 @@ import {
 import { connectRabbitMq } from "./rabbitmq-connection";
 import { RabbitMqConsumer } from "./rabbitmq-consumer";
 import { RabbitMqPublisher } from "./rabbitmq-publisher";
-import { deadLetterQueueOf, type QueueDefinition } from "./topology";
+import { deadLetterQueueOf, Exchanges, type QueueDefinition } from "./topology";
 
 /** Handler de teste: guarda o que recebeu e falha conforme o roteiro. */
 class ScriptedHandler implements MessageHandler {
@@ -67,10 +67,12 @@ describe("RabbitMQ (publisher + consumer)", () => {
     handler: MessageHandler,
     routingKey: string,
     options = { prefetch: 5, maxRetries: 2, retryDelayMs: 100 },
+    exchange?: string,
   ) {
     const definition: QueueDefinition = {
       queue: `test.${routingKey}`,
       bindings: [routingKey],
+      ...(exchange === undefined ? {} : { exchange }),
     };
     const logger = new SpyLogger();
     const publisher = new RabbitMqPublisher();
@@ -175,6 +177,32 @@ describe("RabbitMQ (publisher + consumer)", () => {
       { timeout: 5000 },
     );
     expect(handler.received).toHaveLength(0);
+  });
+
+  it("fila ligada à exchange delivery recebe o que o delivery publica (e só isso)", async () => {
+    const handler = new ScriptedHandler();
+    await start(handler, "delivery.shipped", undefined, Exchanges.Delivery);
+
+    // Publicado como o delivery publicaria: direto na exchange `delivery`.
+    inspect.publish(
+      Exchanges.Delivery,
+      "delivery.shipped",
+      Buffer.from(JSON.stringify({ shippedAt: "2026-12-10T14:30:00.000Z" })),
+      { messageId: "delivery-1", headers: { "aggregate-id": "order-1" } },
+    );
+    // A mesma routing key na exchange de pedidos não chega a esta fila.
+    inspect.publish(Exchanges.Orders, "delivery.shipped", Buffer.from("{}"), {
+      messageId: "orders-1",
+      headers: { "aggregate-id": "order-1" },
+    });
+
+    await vi.waitFor(() => expect(handler.received).toHaveLength(1), { timeout: 5000 });
+    expect(handler.received[0]).toMatchObject({
+      messageId: "delivery-1",
+      routingKey: "delivery.shipped",
+      aggregateId: "order-1",
+      body: { shippedAt: "2026-12-10T14:30:00.000Z" },
+    });
   });
 
   it("stop espera a mensagem em processamento terminar antes de fechar", async () => {

@@ -1,3 +1,5 @@
+import { Headers } from "./topology";
+
 /**
  * Uma mensagem recebida, já sem nada do amqplib. É o que cada consumer
  * (ex.: OrderPaidBestSellersConsumer) recebe: ele não conhece o RabbitMQ.
@@ -29,4 +31,13 @@ export class InvalidMessageError extends Error {
     super(message, options);
     this.name = "InvalidMessageError";
   }
+}
+
+/**
+ * Quantas vezes a mensagem já voltou do retry (header x-retry-count; 0 na primeira entrega).
+ * Com o `maxRetries` do consumer, diz se esta é a última tentativa antes da DLQ.
+ */
+export function retryCountFromHeaders(headers: Readonly<Record<string, unknown>> | undefined): number {
+  const raw = headers?.[Headers.RetryCount];
+  return typeof raw === "number" && Number.isInteger(raw) && raw > 0 ? raw : 0;
 }
