@@ -37,3 +37,14 @@ export function formatPhone(digits: string) {
   const match = digits.match(/^(\d{2})(\d{4,5})(\d{4})$/);
   return match ? `(${match[1]}) ${match[2]}-${match[3]}` : digits;
 }
+
+const shortDateFormatter = new Intl.DateTimeFormat("pt-BR", {
+  day: "2-digit",
+  month: "2-digit",
+});
+
+/** `"2026-12-06T10:42:00"` → `06/12 · 10:42`. */
+export function formatShortDateTime(isoDate: string) {
+  const date = new Date(isoDate);
+  return `${shortDateFormatter.format(date)} · ${timeFormatter.format(date)}`;
+}

@@ -63,9 +63,30 @@ const router = createBrowserRouter([
         }),
       },
       {
+        path: "products/:id",
+        lazy: async () => ({
+          Component: (await import("./pages/admin-product-form"))
+            .AdminProductFormPage,
+        }),
+      },
+      {
         path: "stock",
         lazy: async () => ({
           Component: (await import("./pages/admin-stock")).AdminStockPage,
+        }),
+      },
+      {
+        path: "stock/entry",
+        lazy: async () => ({
+          Component: (await import("./pages/admin-stock-entry"))
+            .AdminStockEntryPage,
+        }),
+      },
+      {
+        path: "stock/:id",
+        lazy: async () => ({
+          Component: (await import("./pages/admin-stock-adjust"))
+            .AdminStockAdjustPage,
         }),
       },
       {

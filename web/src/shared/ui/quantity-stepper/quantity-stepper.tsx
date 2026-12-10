@@ -1,6 +1,7 @@
 import { Minus, Plus } from 'lucide-react'
 import { createContext, use, useState, type ComponentProps, type KeyboardEvent } from 'react'
 import { tv, type VariantProps } from '../../lib/tv'
+import { useFieldControlProps } from '../field/field-context'
 
 const quantityStepper = tv({
   slots: {
@@ -31,6 +32,12 @@ const quantityStepper = tv({
           'size-9 rounded border border-border bg-white/[0.03] text-text-secondary',
           'hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/60',
         ],
+      },
+      /** Caixa única com o visual dos campos de formulário e valor editável ("Quantity Stepper" do ajuste de estoque). */
+      field: {
+        root: 'rounded border border-border bg-bg focus-within:border-accent',
+        button: 'size-11 rounded text-text-secondary hover:text-fg focus-visible:text-fg',
+        input: 'h-11 rounded-none border-y-0 bg-transparent text-base focus:border-border',
       },
     },
   },
@@ -141,7 +148,7 @@ function QuantityStepperValue({ className, ...props }: ComponentProps<'output'>)
 
 type QuantityStepperInputProps = Omit<ComponentProps<'input'>, 'value' | 'defaultValue' | 'type'>
 
-/** Valor editável (variante `input`); aplica min/max ao sair do campo ou com Enter. */
+/** Valor editável (variantes `input` e `field`); aplica min/max ao sair do campo ou com Enter. */
 function QuantityStepperInput({ className, onBlur, onKeyDown, ...props }: QuantityStepperInputProps) {
   const { value, min, max, variant, setValue } = useStepper()
   const [draft, setDraft] = useState<string | null>(null)
@@ -174,7 +181,7 @@ function QuantityStepperInput({ className, onBlur, onKeyDown, ...props }: Quanti
       }}
       onKeyDown={handleKeyDown}
       className={quantityStepper({ variant }).input({ className })}
-      {...props}
+      {...useFieldControlProps(props)}
     />
   )
 }

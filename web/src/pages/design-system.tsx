@@ -29,6 +29,7 @@ import {
   ButtonIcon,
   CartIndicator,
   ColorSwatch,
+  Combobox,
   DropdownMenu,
   Dropzone,
   Field,
@@ -90,6 +91,12 @@ export function DesignSystemPage() {
   ])
   const [sizes, setSizes] = useState(['P', 'M', 'G'])
   const [uploads, setUploads] = useState<string[]>([])
+  const [comboQuery, setComboQuery] = useState('')
+  const [comboOpen, setComboOpen] = useState(false)
+  const [picked, setPicked] = useState<string[]>([])
+  const comboResults = ['Tênis Volt Runner', 'Tênis Night Court', 'Tênis Halo Low'].filter((name) =>
+    name.toLowerCase().includes(comboQuery.trim().toLowerCase()),
+  )
 
   return (
     <main className="mx-auto flex max-w-6xl flex-col gap-14 p-12">
@@ -460,6 +467,11 @@ export function DesignSystemPage() {
           <QuantityStepper.Input />
           <QuantityStepper.Increment />
         </QuantityStepper.Root>
+        <QuantityStepper.Root variant="field" value={batchQty} onValueChange={setBatchQty} min={0} max={999}>
+          <QuantityStepper.Decrement />
+          <QuantityStepper.Input />
+          <QuantityStepper.Increment />
+        </QuantityStepper.Root>
         <div className="flex w-120 flex-col gap-1">
           <SearchResultItem.Root>
             <SearchResultItem.Thumb src={hero} />
@@ -478,6 +490,37 @@ export function DesignSystemPage() {
             <SearchResultItem.Action />
           </SearchResultItem.Root>
         </div>
+        <Field.Root className="w-120">
+          <Field.Label>Combobox</Field.Label>
+          <Combobox.Root open={comboOpen && comboQuery.trim() !== ''} onOpenChange={setComboOpen}>
+            <Combobox.Input
+              placeholder="Digite “tên”"
+              value={comboQuery}
+              onChange={(event) => setComboQuery(event.target.value)}
+              onFocus={() => setComboOpen(true)}
+            />
+            <Combobox.Content>
+              <Combobox.Label>{comboResults.length} resultados para “{comboQuery.trim()}”</Combobox.Label>
+              <Combobox.List aria-label="Produtos">
+                {comboResults.map((name) => (
+                  <Combobox.Option
+                    key={name}
+                    disabled={picked.includes(name)}
+                    onSelect={() => setPicked((list) => [...list, name])}
+                  >
+                    <SearchResultItem.Root added={picked.includes(name)}>
+                      <SearchResultItem.Thumb src={hero} />
+                      <SearchResultItem.Text>
+                        <SearchResultItem.Name>{name}</SearchResultItem.Name>
+                      </SearchResultItem.Text>
+                      <SearchResultItem.Action />
+                    </SearchResultItem.Root>
+                  </Combobox.Option>
+                ))}
+              </Combobox.List>
+            </Combobox.Content>
+          </Combobox.Root>
+        </Field.Root>
         <ul className="flex w-80 flex-col gap-4">
           <HistoryItem.Root>
             <HistoryItem.Icon><ArrowDownToLine /></HistoryItem.Icon>

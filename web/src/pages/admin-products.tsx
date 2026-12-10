@@ -1,5 +1,6 @@
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { useNavigate } from "react-router";
 import { adminProducts } from "../shared/data/admin-products";
 import { categoryLabels, getProductImage } from "../shared/data/catalog";
 import { formatPrice } from "../shared/lib/format";
@@ -24,6 +25,7 @@ function stockLabel(stock: number) {
 }
 
 export function AdminProductsPage() {
+  const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
 
@@ -60,7 +62,7 @@ export function AdminProductsPage() {
               setPage(1);
             }}
           />
-          <Button size="sm" title="Em breve">
+          <Button size="sm" onClick={() => navigate("/admin/products/new")}>
             <ButtonIcon size="sm">
               <Plus />
             </ButtonIcon>
@@ -131,7 +133,7 @@ export function AdminProductsPage() {
                   <div className="flex justify-end gap-2">
                     <IconButton
                       aria-label={`Editar ${product.name}`}
-                      title="Em breve"
+                      onClick={() => navigate(`/admin/products/${product.id}`)}
                     >
                       <Pencil aria-hidden />
                     </IconButton>

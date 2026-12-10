@@ -9,24 +9,21 @@ const searchResultItem = tv({
     text: 'flex min-w-0 flex-1 flex-col gap-0.5',
     name: 'truncate font-sans text-[13px] font-semibold text-fg',
     meta: 'truncate font-mono text-[11px] text-muted',
-    action: [
-      'inline-flex shrink-0 items-center gap-1.5 rounded px-2.5 py-1.25 font-ui text-xs font-semibold transition-colors',
-      'outline-none focus-visible:ring-2 focus-visible:ring-accent/60 [&>svg]:size-3.5',
-    ],
+    action: 'inline-flex shrink-0 items-center gap-1.5 rounded border px-2.5 py-1.25 font-ui text-xs font-semibold transition-colors [&>svg]:size-3.5',
   },
   variants: {
     added: {
       false: {
-        root: 'hover:bg-accent/12 focus-within:bg-accent/12',
+        root: 'hover:bg-accent/12 in-data-active:bg-accent/12',
         action: [
-          'cursor-pointer text-accent-soft',
-          'group-hover/result:bg-accent group-hover/result:text-fg group-focus-within/result:bg-accent group-focus-within/result:text-fg',
+          'border-border bg-white/[0.03] text-text-secondary',
+          'group-hover/result:border-transparent group-hover/result:bg-accent group-hover/result:text-fg',
+          'in-data-active:border-transparent in-data-active:bg-accent in-data-active:text-fg',
         ],
       },
       /** Item já incluído no lote. */
       true: {
-        root: 'bg-surface-raised',
-        action: 'cursor-default bg-positivo-kpi/12 text-entregue',
+        action: 'border-transparent bg-positivo-kpi/12 text-entregue',
       },
     },
   },
@@ -69,19 +66,17 @@ function SearchResultItemMeta({ className, ...props }: ComponentProps<'span'>) {
   return <span className={searchResultItem().meta({ className })} {...props} />
 }
 
-/** "Adicionar" ou, quando o `Root` está `added`, "No lote" (desabilitado). */
-function SearchResultItemAction({ className, children, disabled, ...props }: ComponentProps<'button'>) {
+/**
+ * Etiqueta de estado: "Adicionar" ou, quando o `Root` está `added`, "No lote".
+ * Não é um botão: a linha inteira é a opção clicável (ex.: `Combobox.Option`).
+ */
+function SearchResultItemAction({ className, children, ...props }: ComponentProps<'span'>) {
   const added = useAdded()
   return (
-    <button
-      type="button"
-      disabled={added || disabled}
-      className={searchResultItem({ added }).action({ className })}
-      {...props}
-    >
+    <span className={searchResultItem({ added }).action({ className })} {...props}>
       {added ? <Check aria-hidden /> : <Plus aria-hidden />}
       {children ?? (added ? 'No lote' : 'Adicionar')}
-    </button>
+    </span>
   )
 }
 

@@ -1,5 +1,6 @@
 import { PackagePlus, SlidersHorizontal, TriangleAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { useNavigate } from "react-router";
 import { stockItems } from "../shared/data/admin-stock";
 import { getProductImage } from "../shared/data/catalog";
 import { normalizeSearch } from "../shared/lib/text";
@@ -30,6 +31,7 @@ function LegendItem({ icon, children }: { icon: ReactNode; children: ReactNode }
 }
 
 export function AdminStockPage() {
+  const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
 
@@ -67,7 +69,7 @@ export function AdminStockPage() {
               setPage(1);
             }}
           />
-          <Button size="sm" title="Em breve">
+          <Button size="sm" onClick={() => navigate("/admin/stock/entry")}>
             <ButtonIcon size="sm">
               <PackagePlus />
             </ButtonIcon>
@@ -152,7 +154,7 @@ export function AdminStockPage() {
                   <div className="flex justify-end gap-2">
                     <IconButton
                       aria-label={`Ajustar quantidade de ${item.sku}`}
-                      title="Em breve"
+                      onClick={() => navigate(`/admin/stock/${item.product.id}`)}
                     >
                       <SlidersHorizontal aria-hidden />
                     </IconButton>

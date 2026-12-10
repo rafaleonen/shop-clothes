@@ -29,7 +29,8 @@ const sidebarItems: SidebarEntry[] = [
 ];
 
 function SidebarLink({ to, label, icon: Icon, disabled }: SidebarEntry) {
-  const { href, onClick, active } = useRouterLink(to);
+  // "Visão geral" (/admin) só fica ativo na própria rota; as seções também nas subrotas.
+  const { href, onClick, active } = useRouterLink(to, { end: to === "/admin" });
   return (
     <SidebarItem.Root
       href={href}

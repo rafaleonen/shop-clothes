@@ -46,3 +46,55 @@ export const stockItems: StockItem[] = products.map((product) => {
     low: level.available < level.minimum,
   };
 });
+
+export type StockMovementType = "entrada" | "saida" | "definir";
+
+export type StockMovement = {
+  type: StockMovementType;
+  title: string;
+  occurredAt: string;
+  /** Unidades movimentadas; em `definir`, a quantidade final. */
+  quantity: number;
+};
+
+/** Últimas movimentações por produto, mais recente primeiro (dados ilustrativos). */
+export const stockMovements: Record<string, StockMovement[]> = {
+  "camiseta-oversized-pulse": [
+    { type: "saida", title: "Venda · Pedido #4829", occurredAt: "2026-12-06T09:12:00", quantity: 2 },
+    { type: "entrada", title: "Entrada de fornecedor", occurredAt: "2026-11-30T14:20:00", quantity: 30 },
+  ],
+  "calca-cargo-orbit": [
+    { type: "saida", title: "Venda · Pedido #4826", occurredAt: "2026-12-04T19:42:00", quantity: 1 },
+    { type: "definir", title: "Inventário", occurredAt: "2026-11-15T18:03:00", quantity: 30 },
+  ],
+  "tenis-volt-runner": [
+    { type: "saida", title: "Venda · Pedido #4830", occurredAt: "2026-12-06T10:42:00", quantity: 1 },
+    { type: "entrada", title: "Entrada de fornecedor", occurredAt: "2026-11-28T09:15:00", quantity: 20 },
+    { type: "definir", title: "Inventário", occurredAt: "2026-11-15T18:03:00", quantity: 14 },
+  ],
+  "camiseta-neon-grid": [
+    { type: "entrada", title: "Devolução de cliente", occurredAt: "2026-12-02T11:05:00", quantity: 1 },
+  ],
+  "calca-jogger-drift": [
+    { type: "saida", title: "Avaria", occurredAt: "2026-11-29T16:40:00", quantity: 3 },
+    { type: "entrada", title: "Entrada de fornecedor", occurredAt: "2026-11-20T08:30:00", quantity: 25 },
+  ],
+  "tenis-night-court": [
+    { type: "saida", title: "Venda · Pedido #4827", occurredAt: "2026-12-05T13:18:00", quantity: 1 },
+    { type: "saida", title: "Venda · Pedido #4821", occurredAt: "2026-12-01T20:02:00", quantity: 2 },
+  ],
+  "camiseta-essential": [
+    { type: "entrada", title: "Entrada de fornecedor", occurredAt: "2026-11-25T10:00:00", quantity: 40 },
+  ],
+  "tenis-halo-low": [
+    { type: "saida", title: "Venda · Pedido #4818", occurredAt: "2026-11-27T17:55:00", quantity: 1 },
+    { type: "definir", title: "Inventário", occurredAt: "2026-11-15T18:03:00", quantity: 1 },
+  ],
+};
+
+/** Motivos de ajuste por tipo de movimentação. */
+export const movementReasons: Record<StockMovementType, string[]> = {
+  entrada: ["Recebimento de fornecedor", "Devolução de cliente", "Transferência entre lojas"],
+  saida: ["Avaria", "Perda ou extravio", "Uso interno"],
+  definir: ["Inventário", "Correção de lançamento"],
+};
