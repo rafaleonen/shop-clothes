@@ -1,3 +1,4 @@
+import { QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter } from "react-router";
@@ -5,6 +6,7 @@ import { RouterProvider } from "react-router/dom";
 import "./styles/globals.css";
 import { Layout, type LayoutRouteHandle } from "./components/layout/layout";
 import { Home } from "./pages/home";
+import { queryClient } from "./shared/api";
 
 const notFoundRoute = {
   path: "*",
@@ -109,6 +111,8 @@ const router = createBrowserRouter([
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <RouterProvider router={router} />
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
   </StrictMode>,
 );
