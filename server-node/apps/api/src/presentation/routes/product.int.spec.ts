@@ -63,6 +63,35 @@ describe("rotas de produtos", () => {
       expect(ids(res.json())).toEqual([BERMUDA, CAMISETA]);
     });
 
+    it("GET /products: cada item com a categoria (LEFT JOIN)", async () => {
+      const res = await app.inject({ method: "GET", url: "/products" });
+
+      expect(res.json<{ items: { category: unknown }[] }>().items.map((x) => x.category)).toEqual([
+        { id: CALCAS, name: "Calças", slug: "calcas" },
+        { id: CAMISETAS, name: "Camisetas", slug: "camisetas" },
+      ]);
+    });
+
+    it.each([
+      ["?search=bermuda", [BERMUDA]],
+      ["?search=camisetas", [CAMISETA]], // a Antiga também é de Camisetas, mas está inativa
+      ["?search=CAL", [BERMUDA]], // pela categoria "Calças"
+      ["?search=BER-001", []], // o SKU não entra na busca de produtos
+      ["?search=  ", [BERMUDA, CAMISETA]], // só espaços: não filtra
+      [`?search=calças&categoryId=${CAMISETAS}`, []],
+    ])("GET /products%s", async (query, expected) => {
+      const res = await app.inject({ method: "GET", url: `/products${encodeURI(query)}` });
+
+      expect(res.statusCode).toBe(200);
+      expect(ids(res.json())).toEqual(expected);
+    });
+
+    it("GET /products?search= acima de 100 caracteres → 400", async () => {
+      const res = await app.inject({ method: "GET", url: `/products?search=${"x".repeat(101)}` });
+
+      expect(res.statusCode).toBe(400);
+    });
+
     it("GET /products sem cursor nem pageSize: até 10, sem próxima página", async () => {
       const res = await app.inject({ method: "GET", url: "/products" });
 
@@ -103,14 +132,55 @@ describe("rotas de produtos", () => {
       });
     });
 
-    it("inStock: só com saldo disponível; sem linha em stock ou inativo → false", async () => {
+    it("GET /products sem loadStock (ou loadStock=false), sem token: público, só o inStock", async () => {
+      expectRight(await stock.create(makeStockItem({ onHand: stockLevel(1) }, CAMISETA)));
+
+      for (const url of ["/products", "/products?loadStock=false"]) {
+        const res = await app.inject({ method: "GET", url });
+        expect(res.statusCode).toBe(200);
+        const items = res.json<{ items: { id: string; inStock: boolean }[] }>().items;
+        expect(items.map((p) => [p.id, p.inStock])).toEqual([
+          [BERMUDA, false],
+          [CAMISETA, true],
+        ]);
+        for (const item of items) expect(item).not.toHaveProperty("stock");
+      }
+    });
+
+    it("token admin sem loadStock: também só o inStock (as quantidades são opt-in)", async () => {
+      const res = await app.inject({ method: "GET", url: "/products", headers: ADMIN });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json<{ items: object[] }>().items[0]).not.toHaveProperty("stock");
+    });
+
+    it.each([
+      ["sem token", {}],
+      ["com token da loja", STORE],
+      ["com token inválido", { authorization: "Bearer lixo" }],
+    ])("GET /products?loadStock=true %s → 401", async (_, headers) => {
+      const res = await app.inject({ method: "GET", url: "/products?loadStock=true", headers });
+
+      expect(res.statusCode).toBe(401);
+    });
+
+    it.each(["1", "sim", ""])("GET /products?loadStock=%j → 400", async (value) => {
+      const res = await app.inject({ method: "GET", url: `/products?loadStock=${value}` });
+
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toMatchObject({ issues: [{ field: "loadStock" }] });
+    });
+
+    it("loadStock=true com token admin: stock e inStock; sem linha em stock ou inativo → false", async () => {
       expectRight(await stock.create(makeStockItem({ onHand: stockLevel(1) }, CAMISETA)));
       expectRight(await stock.create(makeStockItem({}, ANTIGA)));
 
-      const list = await app.inject({ method: "GET", url: "/products" });
-      expect(list.json<{ items: { id: string; inStock: boolean }[] }>().items.map((p) => [p.id, p.inStock])).toEqual([
-        [BERMUDA, false],
-        [CAMISETA, true],
+      const list = await app.inject({ method: "GET", url: "/products?loadStock=true", headers: ADMIN });
+      expect(list.statusCode).toBe(200);
+      interface Item { id: string; inStock: boolean; stock: unknown }
+      expect(list.json<{ items: Item[] }>().items.map((p) => [p.id, p.stock, p.inStock])).toEqual([
+        [BERMUDA, null, false],
+        [CAMISETA, { onHand: 1, reserved: 0, available: 1 }, true],
       ]);
 
       const inactive = await app.inject({ method: "GET", url: `/products/${ANTIGA}` });

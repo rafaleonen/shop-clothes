@@ -14,6 +14,8 @@ const statusTag = tv({
       falhou: { root: 'bg-danger/12 text-falhou' },
       enviado: { root: 'bg-accent/12 text-enviado' },
       entregue: { root: 'bg-positivo-kpi/12 text-entregue' },
+      'entrega-falhou': { root: 'bg-danger/12 text-falhou' },
+      estornado: { root: 'bg-white/5 text-muted' },
       ativo: { root: 'bg-positivo-kpi/12 text-entregue' },
       rascunho: { root: 'bg-amber-500/12 text-pendente' },
       arquivado: { root: 'bg-white/5 text-muted' },

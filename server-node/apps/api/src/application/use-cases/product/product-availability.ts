@@ -12,25 +12,10 @@ export interface ProductWithAvailability {
 }
 
 /**
- * Junta a disponibilidade a uma lista de produtos com uma consulta só ao estoque. Leitura sem
- * lock: é uma foto do momento, a garantia de saldo é a reserva no checkout.
+ * A disponibilidade de um produto (detalhe do catálogo: `GET /products/:id` e `/sku/:sku`).
+ * Leitura sem lock: é uma foto do momento, a garantia de saldo é a reserva no checkout. A
+ * listagem não passa por aqui: o `inStock` dela vem do LEFT JOIN do repositório (`withStock`).
  */
-export async function withAvailability(
-  stock: StockRepository,
-  products: readonly Product[],
-): Promise<ProductWithAvailability[]> {
-  if (products.length === 0) return [];
-
-  const items = await stock.findByProducts(products.map((product) => product.id));
-  const available = new Map(items.map((item) => [item.productId, item.available.value]));
-
-  return products.map((product) => ({
-    product,
-    inStock: product.isActive && (available.get(product.id) ?? 0) > 0,
-  }));
-}
-
-/** `withAvailability` para um produto só. */
 export async function withAvailabilityOf(
   stock: StockRepository,
   product: Product,

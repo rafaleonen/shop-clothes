@@ -15,6 +15,7 @@ import {
   cardLast4,
   email,
   money,
+  personName,
   productName,
   quantity,
   sku,
@@ -227,7 +228,10 @@ describe("DrizzleOrderRepository", () => {
     beforeEach(async () => {
       expectRight(
         await new DrizzleUserRepository(database.db).create(
-          makeUser({ email: email("joao@example.com") }, OTHER_USER_ID),
+          makeUser(
+            { name: personName("João Pereira"), email: email("joao@example.com") },
+            OTHER_USER_ID,
+          ),
         ),
       );
       await repository.create(placeOrder()); // USER_ID, PLACED_AT, 2 itens
@@ -245,23 +249,23 @@ describe("DrizzleOrderRepository", () => {
     it("sem filtro: todos, do mais recente para o mais antigo, com os itens de cada um", async () => {
       const found = await repository.find({}, FIRST_PAGE);
 
-      expect(found.items.map((o) => o.id)).toEqual([OTHER_ORDER_ID, ORDER_ID, OLD_ORDER_ID]);
-      expect(found.items.map((o) => o.items.length)).toEqual([1, 2, 1]);
-      expect(found.items[1]?.items.map((i) => i.sku.value)).toEqual(["CAL-001", "CAM-001"]);
+      expect(found.items.map(({ order }) => order.id)).toEqual([OTHER_ORDER_ID, ORDER_ID, OLD_ORDER_ID]);
+      expect(found.items.map(({ order }) => order.items.length)).toEqual([1, 2, 1]);
+      expect(found.items[1]?.order.items.map((i) => i.sku.value)).toEqual(["CAL-001", "CAM-001"]);
       expect(found.nextCursor).toBeNull();
     });
 
     it("por usuário e por status", async () => {
       const mine = await repository.find({ userId: USER_ID }, FIRST_PAGE);
-      expect(mine.items.map((o) => o.id)).toEqual([ORDER_ID, OLD_ORDER_ID]);
+      expect(mine.items.map(({ order }) => order.id)).toEqual([ORDER_ID, OLD_ORDER_ID]);
 
       const paid = await repository.find({ userId: USER_ID, status: OrderStatusEnum.Paid }, FIRST_PAGE);
-      expect(paid.items.map((o) => [o.id, o.paymentReference])).toEqual([[OLD_ORDER_ID, "pay-1"]]);
+      expect(paid.items.map(({ order }) => [order.id, order.paymentReference])).toEqual([[OLD_ORDER_ID, "pay-1"]]);
     });
 
     it("keyset decrescente por (placed_at, id), com os itens de cada pedido da página", async () => {
       const first = await repository.find({}, { pageSize: 2 });
-      expect(first.items.map((o) => [o.id, o.items.length])).toEqual([
+      expect(first.items.map(({ order }) => [order.id, order.items.length])).toEqual([
         [OTHER_ORDER_ID, 1],
         [ORDER_ID, 2],
       ]);
@@ -269,7 +273,7 @@ describe("DrizzleOrderRepository", () => {
 
       const after = first.nextCursor!;
       const second = await repository.find({}, { after, pageSize: 2 });
-      expect(second.items.map((o) => [o.id, o.items.length])).toEqual([[OLD_ORDER_ID, 1]]);
+      expect(second.items.map(({ order }) => [order.id, order.items.length])).toEqual([[OLD_ORDER_ID, 1]]);
       expect(second.nextCursor).toBeNull();
     });
 
@@ -283,7 +287,50 @@ describe("DrizzleOrderRepository", () => {
       const after = first.nextCursor!;
       const rest = await repository.find({ userId: USER_ID }, { after, pageSize: 10 });
 
-      expect([...first.items, ...rest.items].map((o) => o.id)).toEqual([twinId, ORDER_ID, OLD_ORDER_ID]);
+      expect([...first.items, ...rest.items].map(({ order }) => order.id)).toEqual([twinId, ORDER_ID, OLD_ORDER_ID]);
+    });
+
+    it("cada pedido vem com o número (identity, na ordem de gravação) e o cliente", async () => {
+      const found = await repository.find({}, FIRST_PAGE);
+
+      // Gravados nesta ordem: ORDER_ID (1), OLD_ORDER_ID (2), OTHER_ORDER_ID (3).
+      expect(found.items.map(({ order, number }) => [order.id, number])).toEqual([
+        [OTHER_ORDER_ID, 3],
+        [ORDER_ID, 1],
+        [OLD_ORDER_ID, 2],
+      ]);
+      expect(found.items[0]?.user).toEqual({
+        id: OTHER_USER_ID,
+        name: "João Pereira",
+        email: "joao@example.com",
+      });
+      expect(found.items[1]?.user?.name).toBe("Maria Silva");
+    });
+
+    describe("search", () => {
+      const search = async (term: string, filter: { userId?: string } = {}) =>
+        (await repository.find({ ...filter, search: term }, FIRST_PAGE)).items.map(
+          ({ order }) => order.id,
+        );
+
+      it.each([
+        ["número exato", "2", [OLD_ORDER_ID]],
+        ["número com #", "#3", [OTHER_ORDER_ID]],
+        ["número inexistente", "99", []],
+        ["nome do cliente", "maria", [ORDER_ID, OLD_ORDER_ID]],
+        ["prefixos, fora de ordem e sem diferenciar maiúsculas", "SIL mar", [ORDER_ID, OLD_ORDER_ID]],
+        ["acento conta", "joão", [OTHER_ORDER_ID]],
+        ["sem resultado", "carla", []],
+        ["sem nada pesquisável: não filtra", "--", [OTHER_ORDER_ID, ORDER_ID, OLD_ORDER_ID]],
+      ])("%s (%j)", async (_, term, expected) => {
+        expect(await search(term)).toEqual(expected);
+      });
+
+      it("combina com o filtro por usuário", async () => {
+        expect(await search("joão", { userId: USER_ID })).toEqual([]);
+        expect(await search("3", { userId: USER_ID })).toEqual([]);
+        expect(await search("1", { userId: USER_ID })).toEqual([ORDER_ID]);
+      });
     });
 
     it("nenhum pedido bate → página vazia, sem buscar itens", async () => {

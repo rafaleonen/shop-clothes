@@ -3,8 +3,8 @@ import type {
   ChangeMyPasswordInput,
   UpdateMeInput,
   User,
-  UsersListParams,
   UsersPage,
+  UsersPageParams,
 } from "./users.types";
 
 // Loja (token `store`): o usuário vem do token, nunca de um id na URL.
@@ -33,7 +33,7 @@ export function changeMyPassword(input: ChangeMyPasswordInput) {
 // Painel (token `admin`).
 
 export function listUsers(
-  params: UsersListParams & { cursor?: string },
+  params: UsersPageParams,
   signal?: AbortSignal,
 ) {
   return apiRequest<UsersPage>("/users", {

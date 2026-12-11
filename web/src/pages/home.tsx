@@ -1,4 +1,5 @@
 import { ArrowRight } from "lucide-react";
+import { useNavigate } from "react-router";
 import heroImage from "../shared/assets/landing-hero.webp";
 import { Button, ButtonIcon } from "../shared/ui";
 
@@ -9,6 +10,8 @@ const neonStreaks = [
 ];
 
 export function Home() {
+  const navigate = useNavigate();
+
   return (
     <section className="relative isolate h-205 overflow-hidden bg-bg">
       <img
@@ -42,13 +45,15 @@ export function Home() {
           luzes acendem.
         </p>
         <div className="flex gap-4 pt-3">
-          <Button>
+          <Button onClick={() => navigate("/catalog")}>
             Comprar agora
             <ButtonIcon>
               <ArrowRight />
             </ButtonIcon>
           </Button>
-          <Button variant="secondary">Ver lookbook</Button>
+          <Button variant="secondary" onClick={() => navigate("/catalog")}>
+            Ver lookbook
+          </Button>
         </div>
       </div>
     </section>

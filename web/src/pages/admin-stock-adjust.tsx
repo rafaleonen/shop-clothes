@@ -1,24 +1,12 @@
-import {
-  ArrowDownToLine,
-  ArrowUpFromLine,
-  Check,
-  CircleCheck,
-  Equal,
-  TriangleAlert,
-  type LucideIcon,
-} from "lucide-react";
-import { useId, useState } from "react";
+import { Check, CircleCheck, TriangleAlert } from "lucide-react";
+import { useId, useState, type FormEvent } from "react";
 import { useNavigate, useParams } from "react-router";
 import { useRouterLink } from "../components/layout/use-router-link";
-import {
-  movementReasons,
-  stockItems,
-  stockMovements,
-  type StockItem,
-  type StockMovement,
-  type StockMovementType,
-} from "../shared/data/admin-stock";
-import { categoryLabels, getProductImage } from "../shared/data/catalog";
+import { useCategories } from "../requests/categories";
+import { useProduct, type CatalogProduct } from "../requests/products";
+import { useStock, useStockMovements, type StockLevel } from "../requests/stock";
+import { isApiError } from "../shared/api";
+import { resolveProductImage } from "../shared/data/catalog";
 import { formatShortDateTime } from "../shared/lib/format";
 import { cn } from "../shared/lib/tv";
 import {
@@ -36,64 +24,20 @@ import {
   StockValue,
   Textarea,
 } from "../shared/ui";
-
-const STOCK_PATH = "/admin/stock";
-
-type AdjustmentType = {
-  label: string;
-  icon: LucideIcon;
-};
-
-const adjustmentTypes: Record<StockMovementType, AdjustmentType> = {
-  entrada: {
-    label: "Entrada",
-    icon: ArrowDownToLine,
-  },
-  saida: {
-    label: "Saída",
-    icon: ArrowUpFromLine,
-  },
-  definir: {
-    label: "Definir quantidade",
-    icon: Equal,
-  },
-};
-
-const typeOrder: StockMovementType[] = ["entrada", "saida", "definir"];
-
-/** Limites e valor inicial da quantidade para cada tipo de ajuste. */
-function quantityRange(type: StockMovementType, available: number) {
-  if (type === "entrada") return { min: 1, max: 9999, initial: 10 };
-  if (type === "saida") {
-    return { min: Math.min(1, available), max: available, initial: Math.min(1, available) };
-  }
-  return { min: 0, max: 9999, initial: available };
-}
-
-function availableAfter(type: StockMovementType, available: number, quantity: number) {
-  if (type === "entrada") return available + quantity;
-  if (type === "saida") return available - quantity;
-  return quantity;
-}
-
-type MinimumStatus = { tone: "ok" | "low"; label: string };
-
-function minimumStatus(before: number, after: number, minimum: number): MinimumStatus {
-  const wasLow = before < minimum;
-  const isLow = after < minimum;
-  if (isLow) {
-    return { tone: "low", label: wasLow ? "Continua abaixo do mínimo" : "Fica abaixo do mínimo" };
-  }
-  return { tone: "ok", label: wasLow ? "Volta a ficar acima do mínimo" : "Continua acima do mínimo" };
-}
-
-const movementTone = { entrada: "positive", saida: "negative", definir: "neutral" } as const;
-
-function movementQuantity({ type, quantity }: StockMovement) {
-  if (type === "entrada") return `+${quantity}`;
-  if (type === "saida") return `−${quantity}`;
-  return `= ${quantity}`;
-}
+import {
+  adjustErrorMessage,
+  adjustmentTypes,
+  availableAfter,
+  describeMovement,
+  minimumStatus,
+  movementReasons,
+  quantityRange,
+  RECENT_MOVEMENTS,
+  STOCK_PATH,
+  typeOrder,
+  useAdjustStock,
+  type AdjustmentType,
+} from "./admin-stock-adjust.logic";
 
 function Stat({ label, value, className }: { label: string; value: string | number; className?: string }) {
   return (
@@ -104,30 +48,99 @@ function Stat({ label, value, className }: { label: string; value: string | numb
   );
 }
 
-function StockAdjustForm({ item }: { item: StockItem }) {
+function RecentMovements({ productId }: { productId: string }) {
+  const movements = useStockMovements(productId, { pageSize: RECENT_MOVEMENTS });
+  const items = movements.data?.pages[0]?.items ?? [];
+
+  return (
+    <section
+      aria-labelledby="adjust-history-title"
+      className="flex flex-col gap-3.5 rounded-lg border border-border bg-surface p-6"
+    >
+      <h2 id="adjust-history-title" className="font-display text-title text-fg">
+        Últimas movimentações
+      </h2>
+      {movements.isPending ? (
+        <div aria-busy aria-label="Carregando movimentações" className="flex flex-col gap-3.5">
+          {[0, 1, 2].map((n) => (
+            <div key={n} className="h-8 animate-pulse rounded bg-bg" />
+          ))}
+        </div>
+      ) : movements.isError ? (
+        <div className="flex flex-col items-start gap-3">
+          <p className="font-ui text-caption text-muted">Não foi possível carregar as movimentações.</p>
+          <Button variant="secondary" size="sm" onClick={() => movements.refetch()}>
+            Tentar de novo
+          </Button>
+        </div>
+      ) : items.length > 0 ? (
+        <ul className="flex flex-col gap-3.5">
+          {items.map((movement) => {
+            const view = describeMovement(movement);
+            const Icon = view.icon;
+            return (
+              <HistoryItem.Root key={movement.id}>
+                <HistoryItem.Icon>
+                  <Icon />
+                </HistoryItem.Icon>
+                <HistoryItem.Content>
+                  <HistoryItem.Title>{view.title}</HistoryItem.Title>
+                  <HistoryItem.Date dateTime={movement.occurredAt}>
+                    {formatShortDateTime(movement.occurredAt)}
+                  </HistoryItem.Date>
+                </HistoryItem.Content>
+                <StockValue tone={view.tone}>{view.quantity}</StockValue>
+              </HistoryItem.Root>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="font-ui text-caption text-muted">Nenhuma movimentação registrada.</p>
+      )}
+    </section>
+  );
+}
+
+function StockAdjustForm({ product, stock }: { product: CatalogProduct; stock: StockLevel }) {
   const navigate = useNavigate();
   const stockLink = useRouterLink(STOCK_PATH);
   const typeLabelId = useId();
+  const categories = useCategories();
+  const save = useAdjustStock();
 
-  const [type, setType] = useState<StockMovementType>("entrada");
-  const [quantity, setQuantity] = useState(() => quantityRange("entrada", item.available).initial);
-  const [minimum, setMinimum] = useState(item.minimum);
+  const [type, setType] = useState<AdjustmentType>("entrada");
+  const [quantity, setQuantity] = useState(() => quantityRange("entrada", stock.available).initial);
+  // Motivo, observação e mínimo ficam só na tela: a API ainda não recebe esses dados.
+  const [minimum, setMinimum] = useState("");
 
-  const range = quantityRange(type, item.available);
-  const nextAvailable = availableAfter(type, item.available, quantity);
-  const nextOnHand = nextAvailable + item.reserved;
-  const status = minimumStatus(item.available, nextAvailable, minimum);
-  const StatusIcon = status.tone === "ok" ? CircleCheck : TriangleAlert;
-  const movements = stockMovements[item.product.id] ?? [];
+  const range = quantityRange(type, stock.available);
+  const nextAvailable = availableAfter(type, stock.available, quantity);
+  const nextOnHand = type === "entrada" ? stock.onHand + quantity : stock.onHand - quantity;
+  const status = minimum === "" ? null : minimumStatus(stock.available, nextAvailable, Number(minimum));
+  const StatusIcon = status?.tone === "ok" ? CircleCheck : TriangleAlert;
+  const categoryName = categories.data?.find((category) => category.id === product.categoryId)?.name;
+  const canSave = quantity >= 1 && quantity <= range.max && !save.isPending;
 
   function changeType(next: string) {
-    const nextType = next as StockMovementType;
+    const nextType = next as AdjustmentType;
     setType(nextType);
-    setQuantity(quantityRange(nextType, item.available).initial);
+    setQuantity(quantityRange(nextType, stock.available).initial);
+    save.reset();
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canSave) return;
+    try {
+      await save.adjust(type, { productId: product.id, quantity });
+      navigate(STOCK_PATH);
+    } catch {
+      // A mensagem vem de `save.error`.
+    }
   }
 
   return (
-    <>
+    <form onSubmit={submit} noValidate className="flex flex-col gap-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-2">
           <Breadcrumb.Root>
@@ -138,23 +151,29 @@ function StockAdjustForm({ item }: { item: StockItem }) {
             </Breadcrumb.Item>
             <Breadcrumb.Separator />
             <Breadcrumb.Item>
-              <Breadcrumb.Page>{item.sku}</Breadcrumb.Page>
+              <Breadcrumb.Page>{product.sku}</Breadcrumb.Page>
             </Breadcrumb.Item>
           </Breadcrumb.Root>
           <h1 className="font-display text-h2 text-fg">Ajustar estoque</h1>
         </div>
         <div className="flex items-center gap-3">
-          <Button size="sm" variant="secondary" onClick={() => navigate(STOCK_PATH)}>
+          <Button type="button" size="sm" variant="secondary" onClick={() => navigate(STOCK_PATH)}>
             Cancelar
           </Button>
-          <Button size="sm" title="Em breve">
+          <Button type="submit" size="sm" disabled={!canSave}>
             <ButtonIcon size="sm">
               <Check />
             </ButtonIcon>
-            Salvar ajuste
+            {save.isPending ? "Salvando…" : "Salvar ajuste"}
           </Button>
         </div>
       </header>
+
+      {save.error ? (
+        <p role="alert" className="rounded border border-danger/40 bg-danger/8 px-4 py-3 font-ui text-caption text-falhou">
+          {adjustErrorMessage(save.error)}
+        </p>
+      ) : null}
 
       <section
         aria-label="Situação atual"
@@ -162,27 +181,23 @@ function StockAdjustForm({ item }: { item: StockItem }) {
       >
         <div className="flex min-w-60 flex-1 items-center gap-4">
           <img
-            src={getProductImage(item.product.image)}
+            src={resolveProductImage(product)}
             alt=""
             className="size-14 shrink-0 rounded bg-bg object-cover"
           />
           <div className="flex flex-col gap-1">
-            <p className="font-display text-title text-fg">{item.product.name}</p>
+            <p className="font-display text-title text-fg">{product.name}</p>
             <p className="font-mono text-xs text-muted">
-              {item.sku} · {categoryLabels[item.product.category]}
+              {categoryName ? `${product.sku} · ${categoryName}` : product.sku}
             </p>
           </div>
         </div>
         <dl className="flex flex-wrap gap-8">
-          <Stat label="Disponível" value={item.available} className={item.low ? "text-falhou" : undefined} />
-          <Stat label="Reservado" value={item.reserved} />
-          <Stat label="Físico" value={item.onHand} />
-          <Stat
-            label="A caminho"
-            value={item.incoming > 0 ? `+${item.incoming}` : 0}
-            className={item.incoming > 0 ? "text-pago" : "text-text-secondary"}
-          />
-          <Stat label="Mínimo" value={item.minimum} className="text-text-secondary" />
+          <Stat label="Disponível" value={stock.available} className={stock.available === 0 ? "text-falhou" : undefined} />
+          <Stat label="Reservado" value={stock.reserved} />
+          <Stat label="Físico" value={stock.onHand} />
+          <Stat label="A caminho" value="—" className="text-text-secondary" />
+          <Stat label="Mínimo" value="—" className="text-text-secondary" />
         </dl>
       </section>
 
@@ -191,7 +206,7 @@ function StockAdjustForm({ item }: { item: StockItem }) {
           <FormCard.Header>
             <FormCard.Title>Movimentação</FormCard.Title>
             <FormCard.Description>
-              Escolha o tipo e a quantidade a ajustar no estoque disponível.
+              Entrada soma ao estoque físico; saída tira do disponível (o reservado por pedidos não muda).
             </FormCard.Description>
           </FormCard.Header>
 
@@ -214,7 +229,7 @@ function StockAdjustForm({ item }: { item: StockItem }) {
 
           <div className="flex flex-col gap-4 sm:flex-row">
             <Field.Root>
-              <Field.Label>{type === "definir" ? "Nova quantidade" : "Quantidade"}</Field.Label>
+              <Field.Label>Quantidade</Field.Label>
               <QuantityStepper.Root
                 variant="field"
                 value={quantity}
@@ -227,6 +242,9 @@ function StockAdjustForm({ item }: { item: StockItem }) {
                 <QuantityStepper.Input aria-label={undefined} />
                 <QuantityStepper.Increment />
               </QuantityStepper.Root>
+              {type === "saida" && stock.available === 0 ? (
+                <Field.Hint>Sem unidades disponíveis para saída.</Field.Hint>
+              ) : null}
             </Field.Root>
 
             <Field.Root className="min-w-0 flex-1">
@@ -263,8 +281,12 @@ function StockAdjustForm({ item }: { item: StockItem }) {
                 type="number"
                 min={0}
                 inputMode="numeric"
+                placeholder="—"
                 value={minimum}
-                onChange={(event) => setMinimum(Math.max(0, Number(event.target.value) || 0))}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setMinimum(value === "" ? "" : String(Math.max(0, Math.trunc(Number(value)) || 0)));
+                }}
               />
               <Input.Suffix>un.</Input.Suffix>
             </Input.Root>
@@ -280,84 +302,85 @@ function StockAdjustForm({ item }: { item: StockItem }) {
             <h2 id="adjust-result-title" className="font-display text-title text-fg">
               Resultado do ajuste
             </h2>
-            <ResultRow label="Disponível" before={item.available} after={nextAvailable} />
-            <ResultRow label="Físico" before={item.onHand} after={nextOnHand} />
-            <p
-              className={cn(
-                "inline-flex items-center gap-1.5 self-start rounded px-2.5 py-1.5 font-ui text-xs font-semibold",
-                status.tone === "ok" ? "bg-positivo-kpi/12 text-entregue" : "bg-danger/12 text-falhou",
-              )}
-            >
-              <StatusIcon aria-hidden className="size-3.5 shrink-0" />
-              {status.label}
-            </p>
+            <ResultRow label="Disponível" before={stock.available} after={nextAvailable} />
+            <ResultRow label="Físico" before={stock.onHand} after={nextOnHand} />
+            {status ? (
+              <p
+                className={cn(
+                  "inline-flex items-center gap-1.5 self-start rounded px-2.5 py-1.5 font-ui text-xs font-semibold",
+                  status.tone === "ok" ? "bg-positivo-kpi/12 text-entregue" : "bg-danger/12 text-falhou",
+                )}
+              >
+                <StatusIcon aria-hidden className="size-3.5 shrink-0" />
+                {status.label}
+              </p>
+            ) : null}
           </section>
 
-          <section
-            aria-labelledby="adjust-history-title"
-            className="flex flex-col gap-3.5 rounded-lg border border-border bg-surface p-6"
-          >
-            <h2 id="adjust-history-title" className="font-display text-title text-fg">
-              Últimas movimentações
-            </h2>
-            {movements.length > 0 ? (
-              <ul className="flex flex-col gap-3.5">
-                {movements.map((movement) => {
-                  const Icon = adjustmentTypes[movement.type].icon;
-                  return (
-                    <HistoryItem.Root key={`${movement.occurredAt}-${movement.title}`}>
-                      <HistoryItem.Icon>
-                        <Icon />
-                      </HistoryItem.Icon>
-                      <HistoryItem.Content>
-                        <HistoryItem.Title>{movement.title}</HistoryItem.Title>
-                        <HistoryItem.Date dateTime={movement.occurredAt}>
-                          {formatShortDateTime(movement.occurredAt)}
-                        </HistoryItem.Date>
-                      </HistoryItem.Content>
-                      <StockValue
-                        tone={movementTone[movement.type]}
-                        className={movement.type === "definir" ? "text-text-secondary" : undefined}
-                      >
-                        {movementQuantity(movement)}
-                      </StockValue>
-                    </HistoryItem.Root>
-                  );
-                })}
-              </ul>
-            ) : (
-              <p className="font-ui text-caption text-muted">Nenhuma movimentação registrada.</p>
-            )}
-          </section>
+          <RecentMovements productId={product.id} />
         </div>
       </div>
-    </>
+    </form>
   );
 }
 
-/** Ajuste de estoque de um produto (`/admin/stock/:id`). */
-export function AdminStockAdjustPage() {
-  const { id } = useParams();
+function ProductNotFound({ id }: { id: string }) {
   const stockLink = useRouterLink(STOCK_PATH);
-  const item = stockItems.find((stock) => stock.product.id === id);
+  return (
+    <div className="flex flex-col items-start gap-3">
+      <h1 className="font-display text-h2 text-fg">Produto não encontrado</h1>
+      <p className="font-ui text-caption text-muted">
+        Nenhum produto com estoque com o id “{id}”.{" "}
+        <a
+          href={stockLink.href}
+          onClick={stockLink.onClick}
+          className="text-accent-soft underline-offset-2 hover:underline"
+        >
+          Voltar para Estoque
+        </a>
+      </p>
+    </div>
+  );
+}
 
-  if (!item) {
+/** Ajuste de estoque de um produto (`/admin/stock/:id`): produto e saldo vêm da API. */
+export function AdminStockAdjustPage() {
+  const { id = "" } = useParams();
+  const product = useProduct(id);
+  const stock = useStock(id);
+
+  if (product.isPending || stock.isPending) {
     return (
-      <div className="flex flex-col items-start gap-3">
-        <h1 className="font-display text-h2 text-fg">Produto não encontrado</h1>
-        <p className="font-ui text-caption text-muted">
-          Nenhum produto com o id “{id}”.{" "}
-          <a
-            href={stockLink.href}
-            onClick={stockLink.onClick}
-            className="text-accent-soft underline-offset-2 hover:underline"
-          >
-            Voltar para Estoque
-          </a>
-        </p>
+      <div aria-busy aria-label="Carregando estoque do produto" className="flex flex-col gap-6">
+        <div className="h-16 w-1/3 animate-pulse rounded bg-surface" />
+        <div className="h-24 animate-pulse rounded-lg bg-surface" />
+        <div className="h-80 animate-pulse rounded-lg bg-surface" />
       </div>
     );
   }
 
-  return <StockAdjustForm key={item.product.id} item={item} />;
+  const error = product.error ?? stock.error;
+  if (error) {
+    const status = isApiError(error) ? error.status : 0;
+    // Id malformado (400), produto inexistente ou sem linha de estoque (404).
+    if (status === 400 || status === 404) return <ProductNotFound id={id} />;
+    return (
+      <div className="flex flex-col items-start gap-4">
+        <h1 className="font-display text-h2 text-fg">Não foi possível carregar o estoque</h1>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => {
+            if (product.isError) void product.refetch();
+            if (stock.isError) void stock.refetch();
+          }}
+        >
+          Tentar de novo
+        </Button>
+      </div>
+    );
+  }
+
+  // `key`: trocar de produto recomeça o formulário.
+  return <StockAdjustForm key={id} product={product.data!} stock={stock.data!} />;
 }

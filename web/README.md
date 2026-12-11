@@ -1,5 +1,9 @@
 # React + TypeScript + Vite
 
+## Testes
+
+`pnpm test` roda a suíte (Vitest + Testing Library + MSW). O que é testado, os helpers e as convenções estão em [TESTING.md](./TESTING.md).
+
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
 Currently, two official plugins are available:

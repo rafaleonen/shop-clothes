@@ -3,20 +3,28 @@ import type {
   CatalogProduct,
   CreateProductInput,
   Product,
-  ProductsListParams,
+  ProductsPageParams,
   ProductsPage,
   UpdateProductInput,
   UploadedImage,
 } from "./products.types";
 
-// Leitura pública: sem token.
+// Leitura pública: sem token (menos as quantidades de `loadStock`, só do painel).
 
-/** Só os ativos, por nome, paginados por cursor. */
+/**
+ * Só os ativos, por nome, paginados por cursor, sempre com `inStock`. Com `loadStock: "true"`
+ * vêm também as quantidades (`stock`): a API exige o token do painel, então a requisição vai
+ * com a audience `admin` (e renova a sessão num 401).
+ */
 export function listProducts(
-  params: ProductsListParams & { cursor?: string },
+  params: ProductsPageParams,
   signal?: AbortSignal,
 ) {
-  return apiRequest<ProductsPage>("/products", { query: params, signal });
+  return apiRequest<ProductsPage>("/products", {
+    query: params,
+    signal,
+    ...(params.loadStock === "true" && { audience: "admin" as const }),
+  });
 }
 
 /** Devolve também produtos inativos. */

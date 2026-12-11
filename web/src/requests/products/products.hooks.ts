@@ -1,6 +1,7 @@
 import {
   useInfiniteQuery,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
   type QueryClient,
@@ -16,15 +17,29 @@ import {
   productBySkuQueryOptions,
   productQueryOptions,
   productsInfiniteQueryOptions,
+  productsPageQueryOptions,
 } from "./products.queries";
-import type { ProductsListParams } from "./products.types";
+import type { ProductsListParams, ProductsPageParams } from "./products.types";
 
 export function useProducts(params: ProductsListParams = {}) {
   return useInfiniteQuery(productsInfiniteQueryOptions(params));
 }
 
+/** Uma página por vez, pelo `cursor` (ver `productsPageQueryOptions`). */
+export function useProductsPage(params: ProductsPageParams = {}) {
+  return useQuery(productsPageQueryOptions(params));
+}
+
 export function useProduct(id: string) {
   return useQuery(productQueryOptions(id));
+}
+
+/**
+ * Vários produtos por id, um GET cada (a API não filtra por lista de ids). Divide o
+ * cache com `useProduct`: quem já foi visto aparece na hora. Resultados na ordem dos ids.
+ */
+export function useProductsByIds(ids: string[]) {
+  return useQueries({ queries: ids.map((id) => productQueryOptions(id)) });
 }
 
 export function useProductBySku(sku: string) {

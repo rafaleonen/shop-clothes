@@ -5,7 +5,8 @@ import { ProductName } from "@/domain/value-objects/product-name.vo";
 import { Sku } from "@/domain/value-objects/sku.vo";
 import type { products } from "../drizzle/schema";
 
-type ProductRow = typeof products.$inferSelect;
+/** Sem os vetores de busca (`productColumns`): o mapper não precisa deles. */
+type ProductRow = Omit<typeof products.$inferSelect, "nameSearch" | "skuSearch">;
 type NewProductRow = typeof products.$inferInsert;
 
 export const ProductMapper = {

@@ -3,13 +3,15 @@
   "private": true,
   "version": "1.0.0",
   "scripts": {
-    "dev": "tsx watch src/main/main.ts",
-    "build": "tsup src/main/main.ts --format esm",
-    "start": "node dist/main.js",
-    "typecheck": "tsc --noEmit",
-    "lint": "eslint src test",
-    "test": "vitest run",
-    "check": "pnpm typecheck && pnpm lint && pnpm arch"
+    "dev": "pnpm --filter \"./apps/*\" --parallel run \"/^dev(:worker)?$/\"",
+    "build": "pnpm --filter \"./apps/*\" run build",
+    "start": "pnpm --filter \"./apps/*\" --parallel run \"/^start(:worker)?$/\"",
+    "typecheck": "pnpm --filter \"./apps/*\" run typecheck",
+    "lint": "pnpm --filter \"./apps/*\" run lint",
+    "lint:fix": "pnpm --filter \"./apps/*\" run lint:fix",
+    "test": "pnpm --filter \"./apps/*\" run test",
+    "test:int": "pnpm --filter \"./apps/*\" --if-present run test:int",
+    "check": "pnpm --filter \"./apps/*\" run check"
   },
   "devEngines": {
     "packageManager": {

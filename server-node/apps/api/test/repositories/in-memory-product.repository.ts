@@ -10,11 +10,16 @@ import { SkuAlreadyInUseError } from "@/domain/errors/product.errors";
 import type {
   ProductCursor,
   ProductFilter,
+  ProductListEntry,
+  ProductListItem,
+  ProductListItemWithStock,
   ProductRepository,
   ProductWriteError,
 } from "@/domain/repositories/product.repository";
 import type { Sku } from "@/domain/value-objects/sku.vo";
 import type { InMemoryCategoryRepository } from "./in-memory-category.repository";
+import type { InMemoryStockRepository } from "./in-memory-stock.repository";
+import { isSearchable, matchesSearch } from "./search";
 
 /**
  * ProductRepository em memória, com o mesmo comportamento do Drizzle:
@@ -22,12 +27,17 @@ import type { InMemoryCategoryRepository } from "./in-memory-category.repository
  * - SKU único (constraint products_sku_key) → SkuAlreadyInUseError;
  * - FK da categoria (products_category_id_fkey) → CategoryNotFoundError, **só se** receber o
  *   repositório de categorias; sem ele, a categoria não é conferida (testes só de produto);
- * - find ordenado por nome;
+ * - find ordenado por nome, com a categoria do repositório de categorias (como o LEFT JOIN;
+ *   sem o repositório, `category: null`) e a busca textual de `matchesSearch` (sem radical);
+ * - `inStock` (sempre) e `stock` (com `withStock`) vêm dos saldos do repositório ligado por
+ *   `useStock` (como o LEFT JOIN; sem ele, ou sem o saldo do produto, `inStock: false` e
+ *   `stock: null`);
  * - findByIds sem ordem garantida (devolve na ordem de inserção, não na dos ids);
  * - update não altera createdAt.
  */
 export class InMemoryProductRepository implements ProductRepository {
   private readonly rows = new Map<string, Product>();
+  private stock?: InMemoryStockRepository;
 
   constructor(
     products: Product[] = [],
@@ -41,23 +51,75 @@ export class InMemoryProductRepository implements ProductRepository {
     }
   }
 
+  /**
+   * Liga o estoque lido pelo `find` com `withStock`. Fora do construtor porque o
+   * InMemoryStockRepository já recebe este repositório (a FK do produto).
+   */
+  useStock(stock: InMemoryStockRepository): this {
+    this.stock = stock;
+    return this;
+  }
+
   /** Cópias de tudo o que está gravado, para asserções. */
   get items(): Product[] {
     return [...this.rows.values()].map((p) => clone(p));
   }
 
   find(
-    { categoryId, onlyActive }: ProductFilter,
+    filter: ProductFilter & { withStock: true },
     page: CursorPageRequest<ProductCursor>,
-  ): Promise<CursorPage<Product, ProductCursor>> {
-    const keyOf = (p: Product): ProductCursor => ({ name: p.name.value, id: p.id });
+  ): Promise<CursorPage<ProductListItemWithStock, ProductCursor>>;
+  find(
+    filter: ProductFilter & { withStock?: false },
+    page: CursorPageRequest<ProductCursor>,
+  ): Promise<CursorPage<ProductListItem, ProductCursor>>;
+  find(
+    filter: ProductFilter,
+    page: CursorPageRequest<ProductCursor>,
+  ): Promise<CursorPage<ProductListEntry, ProductCursor>>;
+  find(
+    { categoryId, onlyActive, search, withStock = false }: ProductFilter,
+    page: CursorPageRequest<ProductCursor>,
+  ): Promise<CursorPage<ProductListEntry, ProductCursor>> {
+    const keyOf = ({ product }: ProductListEntry): ProductCursor => ({
+      name: product.name.value,
+      id: product.id,
+    });
     const compare = (a: ProductCursor, b: ProductCursor) =>
       a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+    const categoriesById = new Map(
+      (this.categories?.items ?? []).map((c) => [
+        c.id,
+        { id: c.id, name: c.name.value, slug: c.slug.value },
+      ]),
+    );
+
+    const levels = new Map(
+      (this.stock?.items ?? []).map((item) => [
+        item.productId,
+        { onHand: item.onHand.value, reserved: item.reserved.value, available: item.available.value },
+      ]),
+    );
+
     const matching = [...this.rows.values()]
       .filter((p) => categoryId === undefined || p.categoryId === categoryId)
       .filter((p) => !onlyActive || p.isActive)
-      .sort((a, b) => compare(keyOf(a), keyOf(b)))
-      .map((p) => clone(p));
+      .map((p): ProductListEntry => {
+        const stock = levels.get(p.id) ?? null;
+        const item = {
+          product: clone(p),
+          category: categoriesById.get(p.categoryId) ?? null,
+          inStock: p.isActive && (stock?.available ?? 0) > 0,
+        };
+        return withStock ? { ...item, stock } : item;
+      })
+      .filter(
+        ({ product, category }) =>
+          !isSearchable(search) ||
+          matchesSearch(search, product.name.value) ||
+          (category !== null && matchesSearch(search, category.name)),
+      )
+      .sort((a, b) => compare(keyOf(a), keyOf(b)));
     return Promise.resolve(paginateAfter(matching, page, keyOf, compare));
   }
 

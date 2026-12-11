@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { DeliverOrder } from "@/application/use-cases/order/deliver-order.use-case";
 import { MarkOrderDeliveryFailed } from "@/application/use-cases/order/mark-order-delivery-failed.use-case";
-import { ShipOrder } from "@/application/use-cases/order/ship-order.use-case";
 import { OrderStatusEnum } from "@/domain/enums/order.enums";
 import { makeOrder } from "@test/factories/make-order";
 import { FixedClock } from "@test/fakes/fixed-clock";
@@ -40,31 +39,21 @@ describe("DeliveryStatusConsumer", () => {
       clock: new FixedClock(NOW),
       logger: new SpyLogger(),
     };
-    sut = new DeliveryStatusConsumer(new ShipOrder(deps), new DeliverOrder(deps), new MarkOrderDeliveryFailed(deps));
+    sut = new DeliveryStatusConsumer(new DeliverOrder(deps), new MarkOrderDeliveryFailed(deps));
   };
 
   const order = () => orders.findById("order-1");
 
-  beforeEach(() => seed(OrderStatusEnum.Paid));
+  beforeEach(() => seed(OrderStatusEnum.Shipped));
 
-  it("delivery.shipped → SHIPPED com a data do payload e publica order.shipped", async () => {
-    await sut.handle(message("delivery.shipped", { shippedAt: AT }));
-
-    expect(await order()).toMatchObject({ status: OrderStatusEnum.Shipped, shippedAt: new Date(AT) });
-    expect(outbox.items).toMatchObject([{ type: "order.shipped", createdAt: new Date(AT) }]);
-  });
-
-  it("delivery.delivered → DELIVERED com a data do payload", async () => {
-    seed(OrderStatusEnum.Shipped);
-
+  it("delivery.delivered → DELIVERED com a data do payload e publica order.delivered", async () => {
     await sut.handle(message("delivery.delivered", { deliveredAt: AT }));
 
     expect(await order()).toMatchObject({ status: OrderStatusEnum.Delivered, deliveredAt: new Date(AT) });
+    expect(outbox.items).toMatchObject([{ type: "order.delivered", createdAt: new Date(AT) }]);
   });
 
   it("delivery.failed → DELIVERY_FAILED com o motivo e a data do payload", async () => {
-    seed(OrderStatusEnum.Shipped);
-
     await sut.handle(message("delivery.failed", { reason: "Endereço não encontrado", failedAt: AT }));
 
     expect(await order()).toMatchObject({
@@ -76,19 +65,23 @@ describe("DeliveryStatusConsumer", () => {
   });
 
   it("mensagem repetida termina sem erro (ack)", async () => {
-    await sut.handle(message("delivery.shipped", { shippedAt: AT }));
+    await sut.handle(message("delivery.delivered", { deliveredAt: AT }));
 
-    await expect(sut.handle(message("delivery.shipped", { shippedAt: AT }))).resolves.toBeUndefined();
+    await expect(sut.handle(message("delivery.delivered", { deliveredAt: AT }))).resolves.toBeUndefined();
     expect(outbox.items).toHaveLength(1);
   });
 
-  it("o mesmo fato em outra mensagem (já SHIPPED) termina sem erro", async () => {
-    await sut.handle(message("delivery.shipped", { shippedAt: AT }, "event-a"));
+  it("o mesmo fato em outra mensagem (já DELIVERED) termina sem erro", async () => {
+    await sut.handle(message("delivery.delivered", { deliveredAt: AT }, "event-a"));
 
-    await expect(sut.handle(message("delivery.shipped", { shippedAt: AT }, "event-b"))).resolves.toBeUndefined();
+    await expect(
+      sut.handle(message("delivery.delivered", { deliveredAt: AT }, "event-b")),
+    ).resolves.toBeUndefined();
   });
 
-  it("fora de ordem (delivered antes do shipped): erro comum, para o retry trazer de novo", async () => {
+  it("delivered antes de o pedido estar SHIPPED: erro comum, para o retry trazer de novo", async () => {
+    seed(OrderStatusEnum.Paid);
+
     const error: unknown = await sut
       .handle(message("delivery.delivered", { deliveredAt: AT }))
       .catch((e: unknown) => e);
@@ -99,24 +92,23 @@ describe("DeliveryStatusConsumer", () => {
   });
 
   it.each([
-    ["delivery.shipped", {}],
-    ["delivery.shipped", { shippedAt: "ontem" }],
+    ["delivery.delivered", {}],
+    ["delivery.delivered", { deliveredAt: "ontem" }],
     ["delivery.delivered", { shippedAt: AT }],
     ["delivery.failed", { failedAt: AT }],
     ["delivery.failed", { reason: "", failedAt: AT }],
   ])("%s com payload inválido %j → DLQ", async (routingKey, body) => {
-    seed(OrderStatusEnum.Shipped);
-
     await expect(sut.handle(message(routingKey, body))).rejects.toBeInstanceOf(InvalidMessageError);
     expect(outbox.items).toEqual([]);
   });
 
-  it("routing key desconhecida → DLQ", async () => {
-    await expect(sut.handle(message("delivery.lost", {}))).rejects.toBeInstanceOf(InvalidMessageError);
+  it.each(["delivery.lost", "delivery.shipped"])("routing key %s → DLQ (o envio não vem mais do delivery)", async (routingKey) => {
+    await expect(sut.handle(message(routingKey, { shippedAt: AT }))).rejects.toBeInstanceOf(InvalidMessageError);
+    expect((await order())?.status).toBe(OrderStatusEnum.Shipped);
   });
 
   it("pedido inexistente → DLQ", async () => {
-    const msg = { ...message("delivery.shipped", { shippedAt: AT }), aggregateId: "missing" };
+    const msg = { ...message("delivery.delivered", { deliveredAt: AT }), aggregateId: "missing" };
 
     await expect(sut.handle(msg)).rejects.toBeInstanceOf(InvalidMessageError);
   });

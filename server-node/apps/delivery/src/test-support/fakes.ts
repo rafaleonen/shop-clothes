@@ -35,7 +35,7 @@ export class FakeDeliveryPublisher implements DeliveryPublisher {
 export function incoming(override: Partial<IncomingMessage> = {}): IncomingMessage {
   return {
     messageId: "0193a000-0000-7000-8000-0000000000e1",
-    routingKey: "order.paid",
+    routingKey: "order.shipped",
     aggregateId: "0193a000-0000-7000-8000-0000000000aa",
     body: {},
     headers: {},

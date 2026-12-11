@@ -1,6 +1,8 @@
 import type { RecordedOrderStatusChange } from "@/application/ports/order-status-history-reader";
 import type { Order } from "@/domain/entities/order.entity";
+import type { OrderListItem } from "@/domain/repositories/order.repository";
 import type {
+  OrderListItemResponse,
   OrderResponse,
   OrderStatusChangeResponse,
 } from "@/presentation/schemas/order.schemas";
@@ -35,6 +37,15 @@ export const OrderPresenter = {
       deliveredAt: iso(order.deliveredAt),
       deliveryFailedAt: iso(order.deliveryFailedAt),
       refundedAt: iso(order.refundedAt),
+    };
+  },
+
+  /** Item das listagens: o pedido, o número e o cliente (ou `null`). */
+  toListHttp({ order, number, user }: OrderListItem): OrderListItemResponse {
+    return {
+      ...OrderPresenter.toHttp(order),
+      number,
+      user: user === null ? null : { ...user },
     };
   },
 

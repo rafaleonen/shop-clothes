@@ -16,7 +16,7 @@ function consumeMessage(
 ): ConsumeMessage {
   return {
     content: Buffer.from(content),
-    fields: { deliveryTag: 1, redelivered: false, exchange: "orders", routingKey: "order.paid", consumerTag: "c" },
+    fields: { deliveryTag: 1, redelivered: false, exchange: "orders", routingKey: "order.shipped", consumerTag: "c" },
     properties: {
       messageId: "evt-1",
       headers: { "aggregate-id": "order-1" },
@@ -27,10 +27,10 @@ function consumeMessage(
 
 const outgoing: OutgoingMessage = {
   messageId: "id-1",
-  type: "delivery.shipped",
+  type: "delivery.delivered",
   aggregateId: "order-1",
   occurredAt: new Date("2026-01-01T10:00:00.500Z"),
-  payload: { shippedAt: "2026-01-01T10:00:00.500Z" },
+  payload: { deliveredAt: "2026-01-01T10:00:00.500Z" },
   traceparent: "00-abc-def-01",
 };
 
@@ -38,7 +38,7 @@ describe("toPublishOptions / toContent", () => {
   it("monta as propriedades do contrato (contracts/events/README.md)", () => {
     expect(toPublishOptions(outgoing)).toEqual({
       messageId: "id-1",
-      type: "delivery.shipped",
+      type: "delivery.delivered",
       timestamp: 1767261600, // segundos, truncado
       contentType: "application/json",
       persistent: true,
@@ -58,7 +58,7 @@ describe("toIncomingMessage", () => {
   it("traduz id, routing key, agregado, corpo e headers", () => {
     expect(toIncomingMessage(consumeMessage())).toEqual({
       messageId: "evt-1",
-      routingKey: "order.paid",
+      routingKey: "order.shipped",
       aggregateId: "order-1",
       body: { ok: true },
       headers: { "aggregate-id": "order-1" },
@@ -77,13 +77,13 @@ describe("toIncomingMessage", () => {
 describe("toRetryPublishOptions", () => {
   it("copia as propriedades, incrementa x-retry-count e põe o TTL", () => {
     const msg = consumeMessage({
-      type: "order.paid",
+      type: "order.shipped",
       headers: { "aggregate-id": "order-1", "x-retry-count": 2 },
     });
 
     expect(toRetryPublishOptions(msg, 5000)).toMatchObject({
       messageId: "evt-1",
-      type: "order.paid",
+      type: "order.shipped",
       persistent: true,
       expiration: "5000",
       headers: { "aggregate-id": "order-1", "x-retry-count": 3 },

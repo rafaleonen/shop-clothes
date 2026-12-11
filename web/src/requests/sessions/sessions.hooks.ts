@@ -12,18 +12,20 @@ import { sessionQueryOptions } from "./sessions.queries";
 import type { LoginInput, SessionUser } from "./sessions.types";
 
 /**
- * Troca de usuário: grava a sessão nova e descarta o resto do cache, que pode ter
- * dados do usuário anterior (perfil, carrinho, pedidos).
+ * Troca de usuário: grava a sessão nova e zera o resto do cache, que pode ter dados do
+ * usuário anterior (perfil, carrinho, pedidos). `resetQueries`, e não `removeQueries`:
+ * as queries em uso na tela voltam ao estado inicial e buscam de novo; removê-las
+ * deixaria a tela presa no carregamento.
  */
 function switchUser(
   queryClient: QueryClient,
   audience: Audience,
   user: SessionUser | null,
 ) {
-  queryClient.removeQueries({
+  queryClient.setQueryData(sessionsKeys.current(audience), user);
+  void queryClient.resetQueries({
     predicate: (query) => query.queryKey[0] !== sessionsKeys.all[0],
   });
-  queryClient.setQueryData(sessionsKeys.current(audience), user);
 }
 
 /** Usuário logado na audience (`null` = ninguém); restaura pelo cookie na primeira vez. */

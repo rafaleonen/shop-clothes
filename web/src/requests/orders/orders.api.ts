@@ -3,7 +3,7 @@ import type {
   MyOrdersListParams,
   Order,
   OrderHistory,
-  OrdersListParams,
+  OrdersPageParams,
   OrdersPage,
   PlaceOrderInput,
 } from "./orders.types";
@@ -51,11 +51,11 @@ export function getMyOrderHistory(id: string, signal?: AbortSignal) {
   );
 }
 
-// Painel (token `admin`): qualquer pedido. Não há rota para mudar o status: ele avança
-// pelos eventos (pagamento, entrega).
+// Painel (token `admin`): qualquer pedido. O status avança pelos eventos (pagamento,
+// entrega); o único comando do painel é o envio (`shipOrder`).
 
 export function listOrders(
-  params: OrdersListParams & { cursor?: string },
+  params: OrdersPageParams,
   signal?: AbortSignal,
 ) {
   return apiRequest<OrdersPage>("/orders", {
@@ -77,4 +77,17 @@ export function getOrderHistory(id: string, signal?: AbortSignal) {
     `/orders/${encodeURIComponent(id)}/history`,
     { audience: "admin", signal },
   );
+}
+
+/**
+ * Despacha um pedido pago (`PAID → SHIPPED`); o delivery começa a entrega. Repetir num
+ * pedido já despachado devolve 200 sem mudar nada. Erros: pedido não pago ou alterado ao
+ * mesmo tempo (409, `invalid_order_transition` / `order_version_conflict`), inexistente
+ * (404), recurso ocupado (503).
+ */
+export function shipOrder(id: string) {
+  return apiRequest<Order>(`/orders/${encodeURIComponent(id)}/ship`, {
+    method: "POST",
+    audience: "admin",
+  });
 }

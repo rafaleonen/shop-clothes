@@ -31,12 +31,57 @@ export const catalogProductSchema = productSchema.extend({
     .describe("À venda e com saldo disponível (físico − reservado). Foto do momento: a garantia é a reserva no checkout."),
 });
 
+/** A categoria do produto na listagem (LEFT JOIN): `null` se não for encontrada. */
+export const productCategorySummarySchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  slug: z.string(),
+});
+
+/** O saldo do produto na listagem com `loadStock=true` (LEFT JOIN em `stock`). */
+export const productStockSummarySchema = z.object({
+  onHand: z.number().int().describe("Físico: unidades no armazém."),
+  reserved: z.number().int().describe("Reservado por pedidos ainda não pagos."),
+  available: z.number().int().describe("Físico − reservado."),
+});
+
+/**
+ * Um item do `GET /products`: o produto do catálogo (sempre com `inStock`, público), a
+ * categoria e, só com `loadStock=true` (token admin), as quantidades em `stock`.
+ */
+export const catalogProductListItemSchema = catalogProductSchema.extend({
+  stock: productStockSummarySchema
+    .nullable()
+    .optional()
+    .describe(
+      "Só com loadStock=true (token admin). null = o produto não tem registro de estoque.",
+    ),
+  category: productCategorySummarySchema
+    .nullable()
+    .describe("null se a categoria não for encontrada (a FK impede; o LEFT JOIN não promete)."),
+});
+
 export const productIdParamsSchema = z.object({ id: z.uuid() });
 
 export const productSkuParamsSchema = z.object({ sku: z.string() });
 
 export const listProductsQuerySchema = cursorQuerySchema(nameCursorSchema).extend({
   categoryId: z.uuid().optional().describe("Só os produtos desta categoria."),
+  search: z
+    .string()
+    .trim()
+    .max(100)
+    .optional()
+    .describe(
+      "Busca textual no nome do produto ou da categoria: cada palavra é o começo de uma palavra (\"cami bran\" encontra \"Camiseta Branca\"), com radical em português e sem diferenciar maiúsculas.",
+    ),
+  loadStock: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional()
+    .describe(
+      "true: cada item traz também stock (físico, reservado, disponível). Exige o token admin (sem ele → 401). Padrão: false, só o inStock (público).",
+    ),
 });
 
 export const createProductBodySchema = z.object({
@@ -72,6 +117,7 @@ export const uploadedImageSchema = z.object({
 
 export type ProductResponse = z.infer<typeof productSchema>;
 export type CatalogProductResponse = z.infer<typeof catalogProductSchema>;
+export type CatalogProductListItemResponse = z.infer<typeof catalogProductListItemSchema>;
 export type ProductIdParams = z.infer<typeof productIdParamsSchema>;
 export type ProductSkuParams = z.infer<typeof productSkuParamsSchema>;
 export type ListProductsQuery = z.infer<typeof listProductsQuerySchema>;

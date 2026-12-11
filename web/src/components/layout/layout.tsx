@@ -1,30 +1,31 @@
 import { User } from "lucide-react";
 import { useState } from "react";
 import { Link, Outlet, useMatches, useNavigate } from "react-router";
+import { useCart } from "../../requests/cart";
+import { useLogin, useLogout, useSession } from "../../requests/sessions";
+import { DEV_PASSWORD, devUsers, type DevUser } from "../../shared/data/dev-users";
 import { cn } from "../../shared/lib/tv";
 import { Button, CartIndicator, NavLink, Select } from "../../shared/ui";
 import { useRouterLink } from "./use-router-link";
 
-const navItems = [
-  { to: "/catalog", label: "Produtos" },
-  { to: "/admin", label: "Painel administrativo", end: false },
-  { to: "/orders", label: "Pedidos" },
-];
+type NavItem = {
+  to: string;
+  label: string;
+  end?: boolean;
+  /** `admin`: só para admin; `customer`: escondido para admin; sem valor: todos. */
+  visibleTo?: "admin" | "customer";
+};
 
-const users = ["Carlos (Admin)", "Maria (Cliente)", "Renato (Cliente)"];
+const navItems: NavItem[] = [
+  { to: "/catalog", label: "Produtos" },
+  { to: "/admin", label: "Painel administrativo", end: false, visibleTo: "admin" },
+  { to: "/orders", label: "Pedidos", visibleTo: "customer" },
+];
 
 /** Metadado de rota: `handle: { overlayHeader: true }` sobrepõe o header ao conteúdo (ex.: hero). */
 export type LayoutRouteHandle = { overlayHeader?: boolean };
 
-function HeaderLink({
-  to,
-  label,
-  end,
-}: {
-  to: string;
-  label: string;
-  end?: boolean;
-}) {
+function HeaderLink({ to, label, end }: NavItem) {
   const { href, onClick, active } = useRouterLink(to, { end });
   return (
     <NavLink href={href} onClick={onClick} active={active}>
@@ -33,18 +34,66 @@ function HeaderLink({
   );
 }
 
+/** Carrinho do header com a quantidade de produtos do usuário logado na loja. */
+function HeaderCart({ loggedIn }: { loggedIn: boolean }) {
+  const navigate = useNavigate();
+  const cart = useCart({ enabled: loggedIn });
+  const count = loggedIn ? (cart.data?.totalQuantity ?? 0) : 0;
+  return <CartIndicator count={count} onClick={() => navigate("/cart")} />;
+}
+
 function Header({ overlay }: { overlay: boolean }) {
   const navigate = useNavigate();
-  const [selectedUser, setSelectedUser] = useState<string>("");
-  const [loggedUser, setLoggedUser] = useState<string | null>(null);
+  const storeSession = useSession("store");
+  const adminSession = useSession("admin");
+  const storeLogin = useLogin("store");
+  const adminLogin = useLogin("admin");
+  const storeLogout = useLogout("store");
+  const adminLogout = useLogout("admin");
+  const [selectedEmail, setSelectedEmail] = useState("");
+
+  // Admin entra no painel (sessão `admin`); quem tem as duas sessões aparece como admin.
+  const loggedUser = adminSession.data ?? storeSession.data ?? null;
+  // Papel ADMIN numa sessão da loja (ex.: cookie antigo) também conta como admin.
+  const isAdmin = Boolean(adminSession.data) || storeSession.data?.role === "ADMIN";
+  const loginError = storeLogin.isError || adminLogin.isError;
+
+  // Quem entrou por fora da lista (ex.: cadastro) também aparece no select.
+  const userOptions: DevUser[] =
+    loggedUser && !devUsers.some((user) => user.email === loggedUser.email)
+      ? [
+          ...devUsers,
+          {
+            name: loggedUser.name,
+            email: loggedUser.email,
+            role: isAdmin ? "Admin" : "Cliente",
+            audience: adminSession.data ? "admin" : "store",
+          },
+        ]
+      : devUsers;
+  const busy =
+    storeSession.isPending ||
+    adminSession.isPending ||
+    storeLogin.isPending ||
+    adminLogin.isPending ||
+    storeLogout.isPending ||
+    adminLogout.isPending;
 
   function handleAuth() {
     if (loggedUser) {
-      setLoggedUser(null);
-      setSelectedUser("");
+      const done = () => setSelectedEmail("");
+      if (adminSession.data) adminLogout.mutate(undefined, { onSettled: done });
+      if (storeSession.data) storeLogout.mutate(undefined, { onSettled: done });
       return;
     }
-    if (selectedUser) setLoggedUser(selectedUser);
+    const user = devUsers.find((option) => option.email === selectedEmail);
+    if (!user) return;
+    const input = { email: user.email, password: DEV_PASSWORD };
+    if (user.audience === "admin") {
+      adminLogin.mutate(input, { onSuccess: () => navigate("/admin") });
+    } else {
+      storeLogin.mutate(input);
+    }
   }
 
   return (
@@ -62,18 +111,36 @@ function Header({ overlay }: { overlay: boolean }) {
       </Link>
 
       <nav aria-label="Principal" className="flex gap-10">
-        {navItems.map((item) => (
-          <HeaderLink key={item.to} {...item} />
-        ))}
+        {navItems
+          .filter(
+            ({ visibleTo }) =>
+              !visibleTo || (visibleTo === "admin") === isAdmin,
+          )
+          .map((item) => (
+            <HeaderLink key={item.to} {...item} />
+          ))}
       </nav>
 
       <div className="flex items-center gap-4">
-        <CartIndicator count={0} onClick={() => navigate("/cart")} />
-        <span aria-hidden className="h-6 w-px bg-white/15" />
+        {!isAdmin && (
+          <>
+            <HeaderCart loggedIn={Boolean(storeSession.data)} />
+            <span aria-hidden className="h-6 w-px bg-white/15" />
+          </>
+        )}
+        {loginError && (
+          <span role="alert" className="font-ui text-xs text-falhou">
+            Não foi possível entrar
+          </span>
+        )}
         <Select.Root
-          value={selectedUser}
-          onValueChange={setSelectedUser}
-          disabled={loggedUser !== null}
+          value={loggedUser?.email ?? selectedEmail}
+          onValueChange={(email) => {
+            setSelectedEmail(email);
+            storeLogin.reset();
+            adminLogin.reset();
+          }}
+          disabled={loggedUser !== null || busy}
         >
           <Select.Trigger
             icon={<User />}
@@ -83,9 +150,9 @@ function Header({ overlay }: { overlay: boolean }) {
             <Select.Value placeholder="Selecionar usuário" />
           </Select.Trigger>
           <Select.Content>
-            {users.map((name) => (
-              <Select.Item key={name} value={name}>
-                {name}
+            {userOptions.map(({ name, email, role }) => (
+              <Select.Item key={email} value={email}>
+                {name} ({role})
               </Select.Item>
             ))}
           </Select.Content>
@@ -93,10 +160,14 @@ function Header({ overlay }: { overlay: boolean }) {
         <Button
           size="sm"
           variant={loggedUser ? "secondary" : "primary"}
-          disabled={!loggedUser && !selectedUser}
+          disabled={busy || (!loggedUser && !selectedEmail)}
           onClick={handleAuth}
         >
-          {loggedUser ? "Sair" : "Logar"}
+          {storeLogin.isPending || adminLogin.isPending
+            ? "Entrando…"
+            : loggedUser
+              ? "Sair"
+              : "Logar"}
         </Button>
       </div>
     </header>

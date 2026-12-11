@@ -13,6 +13,7 @@ export {
   useUser,
   useUserByEmail,
   useUsers,
+  useUsersPage,
 } from "./users.hooks";
 export { usersKeys } from "./users.keys";
 export {
@@ -20,6 +21,7 @@ export {
   userByEmailQueryOptions,
   userQueryOptions,
   usersInfiniteQueryOptions,
+  usersPageQueryOptions,
 } from "./users.queries";
 export type {
   ChangeMyPasswordInput,
@@ -28,4 +30,5 @@ export type {
   UserRole,
   UsersListParams,
   UsersPage,
+  UsersPageParams,
 } from "./users.types";

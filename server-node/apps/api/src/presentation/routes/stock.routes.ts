@@ -10,9 +10,12 @@ import {
 import { pageSchema } from "@/presentation/schemas/pagination.schemas";
 import {
   listStockMovementsQuerySchema,
+  listStockOverviewQuerySchema,
   listStockQuerySchema,
   stockAdjustmentBodySchema,
+  stockRestockBatchBodySchema,
   stockMovementSchema,
+  stockOverviewSchema,
   stockProductParamsSchema,
   stockSchema,
 } from "@/presentation/schemas/stock.schemas";
@@ -64,6 +67,26 @@ export const stockRoutes: FastifyPluginAsyncZod<StockRoutesOptions> = async (
       },
     },
     (request) => controller.list(request.query),
+  );
+
+  // Rota estática: o find-my-way a prefere a `/stock/:productId` (que, de todo modo, exige uuid).
+  app.get(
+    "/stock/overview",
+    {
+      onRequest: authenticateAdmin,
+      schema: {
+        ...adminOnly,
+        tags,
+        summary: "Todos os saldos com o produto, por nome; busca por nome ou SKU (admin)",
+        querystring: listStockOverviewQuerySchema,
+        response: {
+          200: pageSchema(stockOverviewSchema),
+          400: validationErrorResponseSchema,
+          401: errorResponseSchema,
+        },
+      },
+    },
+    (request) => controller.overview(request.query),
   );
 
   app.get(
@@ -121,6 +144,27 @@ export const stockRoutes: FastifyPluginAsyncZod<StockRoutesOptions> = async (
       },
     },
     (request, reply) => controller.restock(request.params, request.body, reply),
+  );
+
+  app.post(
+    "/stock/restock/batch",
+    {
+      onRequest: authenticateAdmin,
+      schema: {
+        ...adminOnly,
+        tags,
+        summary:
+          "Entrada de mercadoria em lote, tudo ou nada: soma ao físico de cada produto e devolve os saldos na ordem pedida (admin)",
+        body: stockRestockBatchBodySchema,
+        response: {
+          ...adjustmentResponses,
+          200: z.array(stockSchema),
+          404: errorResponseSchema.describe("Algum produto sem registro de estoque: nada é gravado"),
+          422: errorResponseSchema.describe("Alguma quantidade inválida: nada é gravado"),
+        },
+      },
+    },
+    (request, reply) => controller.restockBatch(request.body, reply),
   );
 
   app.post(

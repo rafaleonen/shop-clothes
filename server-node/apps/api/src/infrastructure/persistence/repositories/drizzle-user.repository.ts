@@ -3,6 +3,7 @@ import type {
   UserRepository,
 } from "@/domain/repositories/user.repository";
 import type { DB } from "../client";
+import { userColumns } from "../columns";
 import type { User } from "@/domain/entities/user.entity";
 import type { UserRole } from "@/domain/enums/user.enums";
 import type { Email } from "@/domain/value-objects/email.vo";
@@ -29,7 +30,7 @@ export class DrizzleUserRepository implements UserRepository {
     { after, pageSize }: CursorPageRequest<UserCursor>,
   ): Promise<CursorPage<User, UserCursor>> {
     const rows = await this.db
-      .select()
+      .select(userColumns)
       .from(users)
       .where(
         and(
@@ -52,7 +53,7 @@ export class DrizzleUserRepository implements UserRepository {
 
   async findById(id: string): Promise<User | null> {
     const [row] = await this.db
-      .select()
+      .select(userColumns)
       .from(users)
       .where(eq(users.id, id))
       .limit(1);
@@ -62,7 +63,7 @@ export class DrizzleUserRepository implements UserRepository {
 
   async findByEmail(email: Email): Promise<User | null> {
     const [row] = await this.db
-      .select()
+      .select(userColumns)
       .from(users)
       .where(eq(users.email, email.value))
       .limit(1);

@@ -16,3 +16,13 @@ export type StockMovementsParams = Omit<
 
 /** `quantity`: unidades, inteiro maior que zero. */
 export type AdjustStockInput = ApiBody<"/stock/{productId}/restock", "post">;
+
+/** Uma página de `GET /stock/overview`: saldos com o produto, por nome. */
+export type StockOverviewPage = ApiResponse<"/stock/overview", "get">;
+/** `product: null` só se o produto sumiu (a FK impede; o LEFT JOIN não promete). */
+export type StockOverviewItem = StockOverviewPage["items"][number];
+/** `search`: parte do nome ou do SKU. Sem `cursor`: primeira página. */
+export type StockOverviewParams = ApiQuery<"/stock/overview", "get">;
+
+/** Entrada em lote: um item por produto (`quantity` > 0), até 100. Tudo ou nada. */
+export type RestockBatchInput = ApiBody<"/stock/restock/batch", "post">;

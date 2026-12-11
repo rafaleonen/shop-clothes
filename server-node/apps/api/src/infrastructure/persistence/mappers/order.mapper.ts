@@ -10,7 +10,11 @@ import { Quantity } from "@/domain/value-objects/quantity.vo";
 import { Sku } from "@/domain/value-objects/sku.vo";
 import type { orderItems, orderStatusHistory, orders } from "../drizzle/schema";
 
-type OrderRow = typeof orders.$inferSelect;
+/**
+ * O `number` (identity, atribuído pelo banco) não é do agregado: a identidade do pedido é o
+ * uuid, e o número só aparece nas leituras (listagem).
+ */
+type OrderRow = Omit<typeof orders.$inferSelect, "number">;
 type NewOrderRow = typeof orders.$inferInsert;
 type OrderItemRow = typeof orderItems.$inferSelect;
 type NewOrderItemRow = typeof orderItems.$inferInsert;

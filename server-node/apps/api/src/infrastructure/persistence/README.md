@@ -6,11 +6,14 @@ Adaptadores das portas de repositório (`src/domain/repositories`) e da `UnitOfW
 persistence/
 ├── drizzle/                    # GERADO pelo drizzle-kit pull: não edite à mão
 │   ├── schema.ts               #   tabelas, enums, FKs, uniques, checks
-│   └── relations.ts
+│   ├── relations.ts
+│   └── custom-types.ts         # à mão: tsvector (o pull não reconhece)
 ├── client.ts                   # createDatabase(url) → { db, ping, close } + tipos Database / Transaction / DB
+├── columns.ts                  # colunas de leitura sem os vetores de busca (productColumns, ...)
 ├── drizzle-unit-of-work.ts     # UnitOfWork com db.transaction (commit no right, rollback no left)
 ├── helpers/
-│   └── constraint-violation.ts # SQLSTATE 23505 / 23503 → nome da constraint
+│   ├── constraint-violation.ts # SQLSTATE 23505 / 23503 → nome da constraint
+│   └── full-text-search.ts     # tsquery de prefixos, `@@`, número do pedido
 ├── mappers/                    # linha ↔ entidade, um por agregado
 │   └── *.mapper.ts
 └── repositories/
@@ -30,7 +33,16 @@ contracts/db/migrations/*.sql ──tern──▶ Postgres ──drizzle-kit pul
 2. Aplique: `docker compose -p ecommerce -f infra/compose.base.yml up -d migrate`.
 3. Regenere: `pnpm db:pull` (config em `drizzle.config.ts`; ignora a tabela `schema_version` do tern).
 4. Apague o `.sql` e a pasta `meta/` que o `pull` cria em `drizzle/`: as migrations são do tern.
-5. Faça commit do `schema.ts`/`relations.ts` e ajuste os mappers: o type-check aponta o que mudou.
+5. Corrija à mão o que o `drizzle-kit` gera errado (o type-check e o prettier apontam):
+   - `tsvector` vira `unknown("...")` com um `// TODO`: troque por `tsvector("...")`, importado de `./custom-types` (o `customType` do projeto), e apague o TODO.
+   - `text().default(')`: o default de string vazia sai quebrado; volte para `default("")`.
+   - `maxValue: 9223372036854775807` nas identities perde precisão em JS: use `100_000` nas de `id` (como estava) e `Number.MAX_SAFE_INTEGER` em `orders.number`. É só metadado do Drizzle: quem define a sequence é a migration.
+   - Rode o prettier no arquivo (`prettier --ignore-path /dev/null --write`): o `pull` não formata.
+6. Faça commit do `schema.ts`/`relations.ts` e ajuste os mappers: o type-check aponta o que mudou.
+
+Dica: para não aplicar a migration no banco de dev só para o `pull`, suba um Postgres descartável (`docker run -p 55432:5432 postgres:17`), aplique os blocos "create above" das migrations e rode `drizzle-kit pull` com uma cópia do `drizzle.config.ts` apontando para a porta 55432.
+
+**Colunas de busca (`tsvector`, migration 0011).** São geradas pelo banco: nunca entram num `INSERT`/`UPDATE` (o `$inferInsert` já as exclui) e não saem nos `SELECT` dos repositórios, que usam `productColumns` / `categoryColumns` / `userColumns` (`columns.ts`) no lugar do `select()` sem argumentos. Os mappers omitem essas colunas do tipo da linha (`Omit<typeof products.$inferSelect, "nameSearch" | "skuSearch">`). A consulta usa `matchesTsQuery` e `prefixTsQuery` (`helpers/full-text-search.ts`); detalhes em **Busca textual** no [`docs/ARCHITECTURE.md`](../../../docs/ARCHITECTURE.md).
 
 **Nunca** rode `drizzle-kit generate`, `migrate` ou `push`.
 

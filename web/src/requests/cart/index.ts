@@ -6,8 +6,10 @@ export {
   updateCartItem,
 } from "./cart.api";
 export {
+  CART_SYNC_DELAY_MS,
   useAddCartItem,
   useCart,
+  useCartEditor,
   useClearCart,
   useRemoveCartItem,
   useUpdateCartItem,

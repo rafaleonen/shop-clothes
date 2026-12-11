@@ -1,7 +1,11 @@
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import {
+  infiniteQueryOptions,
+  keepPreviousData,
+  queryOptions,
+} from "@tanstack/react-query";
 import { getProductById, getProductBySku, listProducts } from "./products.api";
 import { productsKeys } from "./products.keys";
-import type { ProductsListParams } from "./products.types";
+import type { ProductsListParams, ProductsPageParams } from "./products.types";
 
 /** Catálogo paginado por cursor (`nextCursor: null` = última página). */
 export function productsInfiniteQueryOptions(params: ProductsListParams = {}) {
@@ -11,6 +15,18 @@ export function productsInfiniteQueryOptions(params: ProductsListParams = {}) {
       listProducts({ ...params, cursor: pageParam }, signal),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+  });
+}
+
+/**
+ * Uma página por vez (anterior/próxima no painel). Enquanto a próxima carrega,
+ * mantém a anterior na tela (`isPlaceholderData`).
+ */
+export function productsPageQueryOptions(params: ProductsPageParams = {}) {
+  return queryOptions({
+    queryKey: productsKeys.page(params),
+    queryFn: ({ signal }) => listProducts(params, signal),
+    placeholderData: keepPreviousData,
   });
 }
 

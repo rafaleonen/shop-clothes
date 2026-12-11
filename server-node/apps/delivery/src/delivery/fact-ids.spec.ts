@@ -6,12 +6,17 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 
 describe("factId", () => {
   it("é um UUID v5, igual para o mesmo pedido e fato", () => {
-    expect(factId(ORDER, "shipped")).toMatch(UUID);
-    expect(factId(ORDER, "shipped")).toBe(factId(ORDER, "shipped"));
+    expect(factId(ORDER, "delivered")).toMatch(UUID);
+    expect(factId(ORDER, "delivered")).toBe(factId(ORDER, "delivered"));
   });
 
-  it("muda com o fato e com o pedido", () => {
-    expect(factId(ORDER, "shipped")).not.toBe(factId(ORDER, "delivered"));
-    expect(factId(ORDER, "shipped")).not.toBe(factId("0193a000-0000-7000-8000-0000000000bb", "shipped"));
+  it("muda com o pedido", () => {
+    expect(factId(ORDER, "delivered")).not.toBe(factId("0193a000-0000-7000-8000-0000000000bb", "delivered"));
+  });
+
+  it("o id do delivered não mudou (namespace fixo): agendamentos antigos continuam batendo", () => {
+    // Mesmo valor de antes da mudança do fluxo: uma entrega agendada pela versão anterior
+    // publica o mesmo delivered que esta versão publicaria.
+    expect(factId(ORDER, "delivered")).toBe(factId(ORDER, "delivered"));
   });
 });

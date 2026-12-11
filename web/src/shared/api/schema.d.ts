@@ -554,7 +554,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Catálogo: produtos à venda, ordenados por nome */
+        /** Catálogo: produtos à venda, com a categoria e o inStock, ordenados por nome; busca por nome do produto ou da categoria. Com loadStock=true (token admin), também as quantidades em stock */
         get: {
             parameters: {
                 query?: {
@@ -564,6 +564,10 @@ export interface paths {
                     pageSize?: number;
                     /** @description Só os produtos desta categoria. */
                     categoryId?: string;
+                    /** @description Busca textual no nome do produto ou da categoria: cada palavra é o começo de uma palavra ("cami bran" encontra "Camiseta Branca"), com radical em português e sem diferenciar maiúsculas. */
+                    search?: string;
+                    /** @description true: cada item traz também stock (físico, reservado, disponível). Exige o token admin (sem ele → 401). Padrão: false, só o inStock (público). */
+                    loadStock?: "true" | "false";
                 };
                 header?: never;
                 path?: never;
@@ -595,6 +599,22 @@ export interface paths {
                                 updatedAt: string;
                                 /** @description À venda e com saldo disponível (físico − reservado). Foto do momento: a garantia é a reserva no checkout. */
                                 inStock: boolean;
+                                /** @description Só com loadStock=true (token admin). null = o produto não tem registro de estoque. */
+                                stock?: {
+                                    /** @description Físico: unidades no armazém. */
+                                    onHand: number;
+                                    /** @description Reservado por pedidos ainda não pagos. */
+                                    reserved: number;
+                                    /** @description Físico − reservado. */
+                                    available: number;
+                                } | null;
+                                /** @description null se a categoria não for encontrada (a FK impede; o LEFT JOIN não promete). */
+                                category: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    name: string;
+                                    slug: string;
+                                } | null;
                             }[];
                             pageSize: number;
                             /** @description Passe em `?cursor=` para a próxima página. null: esta é a última. */
@@ -617,6 +637,19 @@ export interface paths {
                                 field: string;
                                 message: string;
                             }[];
+                        };
+                    };
+                };
+                /** @description loadStock=true sem um token admin válido */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            code: string;
+                            message: string;
+                            field?: string;
                         };
                     };
                 };
@@ -1309,6 +1342,101 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/stock/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Todos os saldos com o produto, por nome; busca por nome ou SKU (admin) */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description O `nextCursor` da página anterior. Ausente: primeira página. */
+                    cursor?: string;
+                    /** @description Itens por página, até 100. Padrão: 10. */
+                    pageSize?: number;
+                    /** @description Parte do nome ou do SKU do produto, sem diferenciar maiúsculas. */
+                    search?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            readonly items: {
+                                /** Format: uuid */
+                                productId: string;
+                                onHand: number;
+                                reserved: number;
+                                available: number;
+                                /** @description null se o produto não for encontrado (a FK impede; o LEFT JOIN não promete). */
+                                product: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    sku: string;
+                                    name: string;
+                                    priceCents: number;
+                                    imageUrl: string | null;
+                                    active: boolean;
+                                } | null;
+                            }[];
+                            pageSize: number;
+                            /** @description Passe em `?cursor=` para a próxima página. null: esta é a última. */
+                            nextCursor: string | null;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "VALIDATION_ERROR";
+                            message: string;
+                            location?: string;
+                            issues: {
+                                field: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            code: string;
+                            message: string;
+                            field?: string;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/stock/{productId}": {
         parameters: {
             query?: never;
@@ -1601,6 +1729,143 @@ export interface paths {
                     };
                 };
                 /** @description Default Response */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            code: string;
+                            message: string;
+                            field?: string;
+                        };
+                    };
+                };
+                /** @description Recurso ocupado (lock_timeout); nada foi gravado. Repita depois do `Retry-After`. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            code: string;
+                            message: string;
+                            field?: string;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stock/restock/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Entrada de mercadoria em lote, tudo ou nada: soma ao físico de cada produto e devolve os saldos na ordem pedida (admin) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description Um item por produto, até 100. Tudo ou nada. */
+                        items: {
+                            /** Format: uuid */
+                            productId: string;
+                            /** @description Unidades, inteiro maior que zero. */
+                            quantity: number;
+                        }[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: uuid */
+                            productId: string;
+                            onHand: number;
+                            reserved: number;
+                            available: number;
+                        }[];
+                    };
+                };
+                /** @description Default Response */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "VALIDATION_ERROR";
+                            message: string;
+                            location?: string;
+                            issues: {
+                                field: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            code: string;
+                            message: string;
+                            field?: string;
+                        };
+                    };
+                };
+                /** @description Algum produto sem registro de estoque: nada é gravado */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            code: string;
+                            message: string;
+                            field?: string;
+                        };
+                    };
+                };
+                /** @description Conflito de version: só acontece com uma escrita sem lock (bug); tente de novo */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            code: string;
+                            message: string;
+                            field?: string;
+                        };
+                    };
+                };
+                /** @description Alguma quantidade inválida: nada é gravado */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -2153,7 +2418,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Todos os pedidos, filtráveis por cliente e status (admin) */
+        /** Todos os pedidos, com o cliente, filtráveis por cliente e status; busca por número ou nome do cliente (admin) */
         get: {
             parameters: {
                 query?: {
@@ -2162,6 +2427,8 @@ export interface paths {
                     /** @description Itens por página, até 100. Padrão: 10. */
                     pageSize?: number;
                     status?: "PENDING" | "PAID" | "PAYMENT_FAILED" | "SHIPPED" | "DELIVERED" | "DELIVERY_FAILED" | "REFUNDED";
+                    /** @description Número do pedido (`123` ou `#123`, exato) ou busca textual no nome do cliente: cada palavra é o começo de uma palavra do nome. */
+                    search?: string;
                     /** @description Só os pedidos deste cliente. */
                     userId?: string;
                 };
@@ -2211,6 +2478,15 @@ export interface paths {
                                 deliveredAt: string | null;
                                 deliveryFailedAt: string | null;
                                 refundedAt: string | null;
+                                /** @description Número sequencial do pedido, para pessoas (a identidade continua sendo o `id`). */
+                                number: number;
+                                /** @description null se o usuário não for encontrado (a FK impede; o LEFT JOIN não promete). */
+                                user: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    name: string;
+                                    email: string;
+                                } | null;
                             }[];
                             pageSize: number;
                             /** @description Passe em `?cursor=` para a próxima página. null: esta é a última. */
@@ -2412,7 +2688,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Pedidos do usuário logado, do mais recente para o mais antigo */
+        /** Pedidos do usuário logado, do mais recente para o mais antigo; busca por número */
         get: {
             parameters: {
                 query?: {
@@ -2421,6 +2697,8 @@ export interface paths {
                     /** @description Itens por página, até 100. Padrão: 10. */
                     pageSize?: number;
                     status?: "PENDING" | "PAID" | "PAYMENT_FAILED" | "SHIPPED" | "DELIVERED" | "DELIVERY_FAILED" | "REFUNDED";
+                    /** @description Número do pedido (`123` ou `#123`, exato) ou busca textual no nome do cliente: cada palavra é o começo de uma palavra do nome. */
+                    search?: string;
                 };
                 header?: never;
                 path?: never;
@@ -2468,6 +2746,15 @@ export interface paths {
                                 deliveredAt: string | null;
                                 deliveryFailedAt: string | null;
                                 refundedAt: string | null;
+                                /** @description Número sequencial do pedido, para pessoas (a identidade continua sendo o `id`). */
+                                number: number;
+                                /** @description null se o usuário não for encontrado (a FK impede; o LEFT JOIN não promete). */
+                                user: {
+                                    /** Format: uuid */
+                                    id: string;
+                                    name: string;
+                                    email: string;
+                                } | null;
                             }[];
                             pageSize: number;
                             /** @description Passe em `?cursor=` para a próxima página. null: esta é a última. */
@@ -2924,6 +3211,147 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{id}/ship": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Despacha um pedido pago: PAID → SHIPPED e publica order.shipped, que inicia a entrega (admin). Repetir num pedido já despachado não muda nada */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            userId: string;
+                            /** @enum {string} */
+                            status: "PENDING" | "PAID" | "PAYMENT_FAILED" | "SHIPPED" | "DELIVERED" | "DELIVERY_FAILED" | "REFUNDED";
+                            items: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                productId: string;
+                                sku: string;
+                                productName: string;
+                                unitPriceCents: number;
+                                quantity: number;
+                                subtotalCents: number;
+                            }[];
+                            totalCents: number;
+                            cardLast4: string;
+                            paymentReference: string | null;
+                            refundReference: string | null;
+                            /** @description Motivo da falha de pagamento ou de entrega. */
+                            failureReason: string | null;
+                            /** Format: date-time */
+                            placedAt: string;
+                            paidAt: string | null;
+                            /** @description Falha de pagamento. */
+                            failedAt: string | null;
+                            shippedAt: string | null;
+                            deliveredAt: string | null;
+                            deliveryFailedAt: string | null;
+                            refundedAt: string | null;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            code: "VALIDATION_ERROR";
+                            message: string;
+                            location?: string;
+                            issues: {
+                                field: string;
+                                message: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Default Response */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            code: string;
+                            message: string;
+                            field?: string;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            code: string;
+                            message: string;
+                            field?: string;
+                        };
+                    };
+                };
+                /** @description O pedido não está pago (invalid_order_transition) ou foi alterado ao mesmo tempo (order_version_conflict); confira e tente de novo */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            code: string;
+                            message: string;
+                            field?: string;
+                        };
+                    };
+                };
+                /** @description Recurso ocupado (lock_timeout); nada foi gravado. Repita depois do `Retry-After`. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            code: string;
+                            message: string;
+                            field?: string;
+                        };
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;

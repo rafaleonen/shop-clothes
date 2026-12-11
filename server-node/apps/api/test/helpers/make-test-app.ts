@@ -16,6 +16,9 @@ import { SpyLogger } from "@test/fakes/spy-logger";
 import { InMemoryCartRepository } from "@test/repositories/in-memory-cart.repository";
 import { InMemoryOrderRepository } from "@test/repositories/in-memory-order.repository";
 import { InMemoryOrderStatusHistoryReader } from "@test/repositories/in-memory-order-status-history.reader";
+import { InMemoryProductRepository } from "@test/repositories/in-memory-product.repository";
+import { InMemoryUserRepository } from "@test/repositories/in-memory-user.repository";
+import { InMemoryStockOverviewReader } from "@test/repositories/in-memory-stock-overview.reader";
 import { InMemoryStockMovementReader } from "@test/repositories/in-memory-stock-movement.reader";
 import { InMemoryStockRepository } from "@test/repositories/in-memory-stock.repository";
 import type { CartRepository } from "@/domain/repositories/cart.repository";
@@ -62,16 +65,29 @@ export function makeTestApp({
     repositories.stock instanceof InMemoryStockRepository
       ? repositories.stock
       : new InMemoryStockRepository();
-  // O histórico lê o que este mesmo repositório de pedidos gravou.
+  // O histórico lê o que este mesmo repositório de pedidos gravou, e a listagem de pedidos
+  // traz o cliente destes mesmos usuários.
+  const users =
+    repositories.users instanceof InMemoryUserRepository
+      ? repositories.users
+      : new InMemoryUserRepository();
   const orders =
     repositories.orders instanceof InMemoryOrderRepository
       ? repositories.orders
-      : new InMemoryOrderRepository();
-  const unitOfWork = new InMemoryUnitOfWork({ ...repositories, stock, orders });
+      : new InMemoryOrderRepository([], users);
+  // A listagem do estoque junta este mesmo estoque com estes mesmos produtos, e o `inStock` da
+  // listagem de produtos (`loadStock`) lê este mesmo estoque.
+  const products = (
+    repositories.products instanceof InMemoryProductRepository
+      ? repositories.products
+      : new InMemoryProductRepository()
+  ).useStock(stock);
+  const unitOfWork = new InMemoryUnitOfWork({ ...repositories, stock, orders, products, users });
   const http = createHttpDependencies({
     repositories: unitOfWork.repositories,
     carts,
     stockMovements: new InMemoryStockMovementReader(stock),
+    stockOverview: new InMemoryStockOverviewReader(stock, products),
     orderStatusHistory: new InMemoryOrderStatusHistoryReader(orders),
     unitOfWork,
     idGenerator: new UuidIdGenerator(),

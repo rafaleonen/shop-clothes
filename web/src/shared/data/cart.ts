@@ -1,42 +1,9 @@
-export type CartItem = {
-  id: string;
-  /** Referência a `products[].id` em `catalog.ts`. */
-  productId: string;
-  color: string;
-  size: string;
-  quantity: number;
-};
-
 export type TestCard = {
   id: string;
   label: string;
   /** Cor do indicador de status no select. */
   tone: "success" | "danger" | "warning" | "neutral";
 };
-
-export const cartItems: CartItem[] = [
-  {
-    "id": "item-1",
-    "productId": "camiseta-oversized-pulse",
-    "color": "Preto",
-    "size": "G",
-    "quantity": 1
-  },
-  {
-    "id": "item-2",
-    "productId": "tenis-volt-runner",
-    "color": "Branco/Roxo",
-    "size": "42",
-    "quantity": 1
-  },
-  {
-    "id": "item-3",
-    "productId": "calca-cargo-orbit",
-    "color": "Preto",
-    "size": "40",
-    "quantity": 1
-  }
-];
 
 export const testCards: TestCard[] = [
   { "id": "0001", "label": "Final 0001 - Compra aprovada", "tone": "success" },

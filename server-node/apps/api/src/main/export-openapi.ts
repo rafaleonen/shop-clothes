@@ -20,6 +20,7 @@ import { DrizzleUnitOfWork } from "@/infrastructure/persistence/drizzle-unit-of-
 import { createRepositories } from "@/infrastructure/persistence/repositories";
 import { DrizzleOrderStatusHistoryReader } from "@/infrastructure/persistence/repositories/drizzle-order-status-history.reader";
 import { DrizzleStockMovementReader } from "@/infrastructure/persistence/repositories/drizzle-stock-movement.reader";
+import { DrizzleStockOverviewReader } from "@/infrastructure/persistence/repositories/drizzle-stock-overview.reader";
 import { createRedisClient } from "@/infrastructure/redis/redis-client";
 import { RedisCartRepository } from "@/infrastructure/redis/repositories/redis-cart.repository";
 import { createS3Client } from "@/infrastructure/s3/s3-client";
@@ -46,6 +47,7 @@ async function main() {
       repositories: createRepositories(database.db),
       carts: new RedisCartRepository(redis, config.CART_TTL_SECONDS),
       stockMovements: new DrizzleStockMovementReader(database.db),
+      stockOverview: new DrizzleStockOverviewReader(database.db),
       orderStatusHistory: new DrizzleOrderStatusHistoryReader(database.db),
       unitOfWork: new DrizzleUnitOfWork(database.db),
       idGenerator: new UuidIdGenerator(),

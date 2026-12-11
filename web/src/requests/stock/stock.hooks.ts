@@ -5,17 +5,27 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { productsKeys } from "../products";
-import { restockStock, writeOffStock } from "./stock.api";
+import { restockStock, restockStockBatch, writeOffStock } from "./stock.api";
 import { stockKeys } from "./stock.keys";
 import {
   stockListQueryOptions,
   stockMovementsInfiniteQueryOptions,
+  stockOverviewQueryOptions,
   stockQueryOptions,
 } from "./stock.queries";
-import type { StockLevel, StockMovementsParams } from "./stock.types";
+import type {
+  StockLevel,
+  StockMovementsParams,
+  StockOverviewParams,
+} from "./stock.types";
 
 export function useStockList(productIds: string[]) {
   return useQuery(stockListQueryOptions(productIds));
+}
+
+/** Uma página do overview do painel, pelo `cursor` (ver `stockOverviewQueryOptions`). */
+export function useStockOverview(params: StockOverviewParams = {}) {
+  return useQuery(stockOverviewQueryOptions(params));
 }
 
 export function useStock(productId: string) {
@@ -58,4 +68,24 @@ export function useRestockStock() {
 
 export function useWriteOffStock() {
   return useAdjustStock(writeOffStock);
+}
+
+/** Entrada em lote: grava cada saldo devolvido e invalida o mesmo que os ajustes individuais. */
+export function useRestockStockBatch() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: restockStockBatch,
+    onSuccess: async (levels: StockLevel[]) => {
+      for (const level of levels) {
+        queryClient.setQueryData(stockKeys.detail(level.productId), level);
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: stockKeys.lists() }),
+        ...levels.map((level) =>
+          queryClient.invalidateQueries({ queryKey: stockKeys.movementsOf(level.productId) }),
+        ),
+        queryClient.invalidateQueries({ queryKey: productsKeys.all }),
+      ]);
+    },
+  });
 }

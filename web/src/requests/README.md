@@ -52,7 +52,7 @@ Regras do projeto (AGENTS.md da raiz): o access token vale para uma audience (`s
 - Com `audience`, o `apiRequest` manda `Authorization: Bearer <token>`. Sem `audience`, a requisição é pública (leituras do catálogo).
 - **401 com `audience`:** `refreshSession(audience)` chama `POST /sessions/{audience}/refresh` (`credentials: "include"`, para o navegador mandar o cookie), guarda o novo access token e a requisição é repetida **uma vez**.
 - Vários 401 ao mesmo tempo dividem **um** refresh (`pendingRefresh`): o refresh token é rotacionado e o reuso revoga a família inteira, então dois refreshes concorrentes derrubariam a sessão.
-- **Refresh recusado:** o token da audience é limpo e quem se inscreveu em `onSessionExpired` é avisado; a requisição original termina em `ApiError` 401. Falha de rede no refresh não conta como sessão expirada.
+- **Refresh recusado:** o token da audience é limpo e, se havia um (alguém estava logado), quem se inscreveu em `onSessionExpired` é avisado; a requisição original termina em `ApiError` 401. Sem token antes (ex.: restaurar a sessão ao abrir a página sem cookie) não há aviso: ninguém estava logado. Falha de rede no refresh também não conta como sessão expirada.
 - Toda requisição vai com `credentials: "include"`. A api tem CORS com `credentials: true`; o cookie só é enviado onde o `path` dele bate (`/sessions/{audience}`).
 
 ### Sessão na tela
@@ -60,7 +60,7 @@ Regras do projeto (AGENTS.md da raiz): o access token vale para uma audience (`s
 O recurso de sessões guarda no cache, por audience, o usuário logado (ou `null`):
 
 - **Restaurar:** a query da sessão chama o refresh na primeira leitura. Com cookie válido, volta logado depois de recarregar a página. Não fica velha sozinha (`staleTime: Infinity`, sem retry): só muda por login, signup, logout ou sessão expirada.
-- **Login, signup e logout** gravam (ou limpam) o access token em `tokens.ts` e, no cache, trocam o usuário e **descartam o resto das queries**, que podem ter dados do usuário anterior (perfil, carrinho, pedidos). O logout limpa o token local mesmo se a API falhar.
+- **Login, signup e logout** gravam (ou limpam) o access token em `tokens.ts` e, no cache, trocam o usuário e **zeram o resto das queries** (`resetQueries`), que podem ter dados do usuário anterior (perfil, carrinho, pedidos). Reset, e não remove: as queries em uso na tela buscam de novo em vez de ficarem presas no carregamento. O logout limpa o token local mesmo se a API falhar.
 - **Expirada:** o hook da sessão se inscreve em `onSessionExpired` e, quando o refresh é recusado no meio do uso, desloga na tela do mesmo jeito.
 
 ### QueryClient

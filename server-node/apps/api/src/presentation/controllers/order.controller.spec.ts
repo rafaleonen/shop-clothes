@@ -3,6 +3,7 @@ import { LoadOrderById } from "@/application/use-cases/order/load-order-by-id.us
 import { LoadOrderStatusHistory } from "@/application/use-cases/order/load-order-status-history.use-case";
 import { LoadOrders } from "@/application/use-cases/order/load-orders.use-case";
 import { PlaceOrder } from "@/application/use-cases/order/place-order.use-case";
+import { ShipOrder } from "@/application/use-cases/order/ship-order.use-case";
 import { OrderStatusEnum } from "@/domain/enums/order.enums";
 import { OrderPricingService } from "@/domain/services/order-pricing.service";
 import { StockAllocationService } from "@/domain/services/stock-allocation.service";
@@ -10,10 +11,14 @@ import { makeCart } from "@test/factories/make-cart";
 import { makeOrder } from "@test/factories/make-order";
 import { makeProduct } from "@test/factories/make-product";
 import { makeStockItem } from "@test/factories/make-stock-item";
+import { makeUser } from "@test/factories/make-user";
+import { email, personName } from "@test/helpers/value-objects";
+import { InMemoryUserRepository } from "@test/repositories/in-memory-user.repository";
 import { FixedClock } from "@test/fakes/fixed-clock";
 import { InMemoryUnitOfWork } from "@test/fakes/in-memory-unit-of-work";
 import { ReplySpy } from "@test/fakes/reply-spy";
 import { SequentialIdGenerator } from "@test/fakes/sequential-id-generator";
+import { SpyLogger } from "@test/fakes/spy-logger";
 import { InMemoryCartRepository } from "@test/repositories/in-memory-cart.repository";
 import { InMemoryIdempotencyRepository } from "@test/repositories/in-memory-idempotency.repository";
 import { InMemoryOrderRepository } from "@test/repositories/in-memory-order.repository";
@@ -32,10 +37,17 @@ describe("OrderController", () => {
 
   beforeEach(() => {
     const products = new InMemoryProductRepository([makeProduct({}, "product-1")]);
-    const orders = new InMemoryOrderRepository([
-      makeOrder({ userId: "ana", status: OrderStatusEnum.Paid }, "order-ana"),
-      makeOrder({ userId: "bruno" }, "order-bruno"),
+    const users = new InMemoryUserRepository([
+      makeUser({ name: personName("Ana Souza"), email: email("ana@example.com") }, "ana"),
     ]);
+    // order-ana = nº 1, order-bruno = nº 2; o bruno não está nos usuários (user: null).
+    const orders = new InMemoryOrderRepository(
+      [
+        makeOrder({ userId: "ana", status: OrderStatusEnum.Paid }, "order-ana"),
+        makeOrder({ userId: "bruno" }, "order-bruno"),
+      ],
+      users,
+    );
     const idempotencyKeys = new InMemoryIdempotencyRepository();
     const uow = new InMemoryUnitOfWork({
       products,
@@ -59,7 +71,26 @@ describe("OrderController", () => {
       list: new LoadOrders(orders),
       findById: new LoadOrderById(orders),
       history: new LoadOrderStatusHistory(orders, new InMemoryOrderStatusHistoryReader(orders)),
+      ship: new ShipOrder({ unitOfWork: uow, clock: new FixedClock(NOW), logger: new SpyLogger() }, orders),
     });
+  });
+
+  it("ship: o pedido pago vira SHIPPED, apresentado", async () => {
+    expect(await sut.ship({ id: "order-ana" }, spy.reply)).toMatchObject({
+      id: "order-ana",
+      status: "SHIPPED",
+      shippedAt: NOW.toISOString(),
+    });
+  });
+
+  it("ship de um pedido não pago → 409 (invalid_order_transition); inexistente → 404", async () => {
+    await sut.ship({ id: "order-bruno" }, spy.reply);
+    expect(spy.statusCode).toBe(409);
+    expect(spy.body).toMatchObject({ code: "invalid_order_transition" });
+
+    const other = new ReplySpy();
+    await sut.ship({ id: "nope" }, other.reply);
+    expect(other.statusCode).toBe(404);
   });
 
   it("place: 201 com o pedido apresentado (centavos, datas ISO, sem version)", async () => {
@@ -106,6 +137,27 @@ describe("OrderController", () => {
       pageSize: 10,
       nextCursor: null,
     });
+  });
+
+  it("list: cada item com o número e o cliente; search por número ou nome", async () => {
+    const page = await sut.list({ ...FIRST_PAGE, search: "ana" });
+
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]).toMatchObject({
+      id: "order-ana",
+      number: 1,
+      user: { id: "ana", name: "Ana Souza", email: "ana@example.com" },
+    });
+    expect((await sut.list({ ...FIRST_PAGE, search: "#2" })).items).toMatchObject([
+      { id: "order-bruno", number: 2, user: null },
+    ]);
+  });
+
+  it("listMine: search só dentro dos pedidos do usuário", async () => {
+    expect((await sut.listMine("ana", { ...FIRST_PAGE, search: "1" })).items.map((o) => o.id)).toEqual([
+      "order-ana",
+    ]);
+    expect((await sut.listMine("ana", { ...FIRST_PAGE, search: "2" })).items).toEqual([]);
   });
 
   it("findMine de outro usuário → 404", async () => {

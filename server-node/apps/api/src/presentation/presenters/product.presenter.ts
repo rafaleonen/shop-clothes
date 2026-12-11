@@ -1,6 +1,8 @@
 import type { Product } from "@/domain/entities/product.entity";
+import type { ProductListEntry } from "@/application/use-cases/product/load-products.use-case";
 import type { ProductWithAvailability } from "@/application/use-cases/product/product-availability";
 import type {
+  CatalogProductListItemResponse,
   CatalogProductResponse,
   ProductResponse,
 } from "@/presentation/schemas/product.schemas";
@@ -25,5 +27,15 @@ export const ProductPresenter = {
   /** Catálogo público: o produto mais `inStock`. */
   toCatalogHttp({ product, inStock }: ProductWithAvailability): CatalogProductResponse {
     return { ...ProductPresenter.toHttp(product), inStock };
+  },
+
+  /** Item da listagem: o produto com `inStock`, a categoria (ou `null`) e o `stock`, se veio. */
+  toCatalogListHttp(entry: ProductListEntry): CatalogProductListItemResponse {
+    const { product, category, inStock } = entry;
+    return {
+      ...ProductPresenter.toCatalogHttp({ product, inStock }),
+      ...("stock" in entry && { stock: entry.stock === null ? null : { ...entry.stock } }),
+      category: category === null ? null : { ...category },
+    };
   },
 };

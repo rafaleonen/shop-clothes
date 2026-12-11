@@ -9,8 +9,8 @@ import { InvalidMessageError, type IncomingMessage } from "../incoming-message";
 export interface TransitionFailurePolicy {
   /**
    * Transição inválida é transitória? Sim só onde os fatos podem chegar fora de ordem (um
-   * `delivery.delivered` processado antes do `delivery.shipped` que está no retry): tentar de
-   * novo mais tarde resolve. No resto, é definitiva.
+   * `delivery.delivered` processado antes de o pedido estar `SHIPPED`): tentar de novo mais
+   * tarde resolve. No resto, é definitiva.
    */
   retryInvalidTransition?: boolean;
 }

@@ -52,8 +52,8 @@ const pendingRefresh = new Map<Audience, Promise<Session | null>>();
 
 /**
  * Troca o refresh token do cookie (HttpOnly, `path` em `/sessions/{audience}`) por um
- * novo access token e devolve a sessão. Recusado: limpa o token, avisa quem ouve
- * `onSessionExpired` e devolve `null`.
+ * novo access token e devolve a sessão. Recusado: devolve `null` e, se havia token,
+ * limpa e avisa quem ouve `onSessionExpired`.
  */
 export function refreshSession(audience: Audience) {
   let pending = pendingRefresh.get(audience);
@@ -65,7 +65,10 @@ export function refreshSession(audience: Audience) {
           { method: "POST", credentials: "include" },
         );
         if (!response.ok) {
-          expireSession(audience);
+          // Só "expirou" quem tinha sessão: sem token antes (ex.: restaurar ao abrir a
+          // página sem cookie), ninguém estava logado e não há o que avisar.
+          if (getAccessToken(audience)) expireSession(audience);
+          else setAccessToken(audience, null);
           return null;
         }
         const session = (await response.json()) as Session;

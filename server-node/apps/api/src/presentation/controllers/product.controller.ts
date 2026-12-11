@@ -31,13 +31,15 @@ export class ProductController {
   constructor(private readonly useCases: ProductUseCases) {}
 
   /** Catálogo da loja: só os produtos à venda. */
-  async list({ categoryId, cursor, pageSize }: ListProductsQuery) {
+  async list({ categoryId, search, loadStock, cursor, pageSize }: ListProductsQuery) {
     const products = await this.useCases.list.execute({
       pageSize,
+      ...(loadStock !== undefined && { loadStock }),
       ...(cursor !== undefined && { cursor }),
       ...(categoryId !== undefined && { categoryId }),
+      ...(search !== undefined && { search }),
     });
-    return presentPage(products, pageSize, (item) => ProductPresenter.toCatalogHttp(item));
+    return presentPage(products, pageSize, (item) => ProductPresenter.toCatalogListHttp(item));
   }
 
   async findById({ id }: ProductIdParams, reply: FastifyReply) {

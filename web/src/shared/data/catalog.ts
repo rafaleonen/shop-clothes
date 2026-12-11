@@ -90,6 +90,17 @@ const productImages = import.meta.glob<string>("../assets/products/*.webp", {
 });
 
 /** Resolve o nome do arquivo (`product.image`) para a URL gerada pelo Vite. */
-export function getProductImage(fileName: string) {
+export function getProductImage(fileName: string): string | undefined {
   return productImages[`../assets/products/${fileName}`];
+}
+
+/**
+ * Imagem de um produto da API: a `imageUrl` dele ou, sem ela, a mockada pelo SKU
+ * (o seed não grava imagem; `TENIS-VOLT-RUNNER` → `tenis-volt-runner.webp`).
+ */
+export function resolveProductImage(product: {
+  sku: string;
+  imageUrl: string | null;
+}) {
+  return product.imageUrl ?? getProductImage(`${product.sku.toLowerCase()}.webp`);
 }

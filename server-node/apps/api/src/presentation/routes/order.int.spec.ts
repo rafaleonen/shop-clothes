@@ -7,13 +7,15 @@ import { makeOrderItem } from "@test/factories/make-order-item";
 import { makeOrderLines } from "@test/factories/make-order-lines";
 import { makeProduct } from "@test/factories/make-product";
 import { makeStockItem } from "@test/factories/make-stock-item";
+import { makeUser } from "@test/factories/make-user";
 import { makeTestApp } from "@test/helpers/make-test-app";
-import { stockLevel } from "@test/helpers/value-objects";
+import { email, personName, stockLevel } from "@test/helpers/value-objects";
 import { InMemoryCartRepository } from "@test/repositories/in-memory-cart.repository";
 import { InMemoryOrderRepository } from "@test/repositories/in-memory-order.repository";
 import { InMemoryOutboxRepository } from "@test/repositories/in-memory-outbox.repository";
 import { InMemoryProductRepository } from "@test/repositories/in-memory-product.repository";
 import { InMemoryStockRepository } from "@test/repositories/in-memory-stock.repository";
+import { InMemoryUserRepository } from "@test/repositories/in-memory-user.repository";
 
 const ANA = "00000000-0000-4000-8000-000000000001";
 const BRUNO = "00000000-0000-4000-8000-000000000002";
@@ -47,10 +49,18 @@ describe("rotas de pedidos", () => {
     carts = new InMemoryCartRepository([
       makeCart({ lines: makeCartLines([[SHIRT, 2]]) }, ANA),
     ]);
-    orders = new InMemoryOrderRepository([
-      existingOrder(ANA, ANA_ORDER, "2025-12-01T10:00:00Z", "00000000-0000-4000-8000-000000000031"),
-      existingOrder(BRUNO, BRUNO_ORDER, "2025-12-02T10:00:00Z", "00000000-0000-4000-8000-000000000032"),
+    const users = new InMemoryUserRepository([
+      makeUser({ name: personName("Ana Souza"), email: email("ana@example.com") }, ANA),
+      makeUser({ name: personName("Bruno Lima"), email: email("bruno@example.com") }, BRUNO),
     ]);
+    // ANA_ORDER = nº 1, BRUNO_ORDER = nº 2 (a ordem do construtor).
+    orders = new InMemoryOrderRepository(
+      [
+        existingOrder(ANA, ANA_ORDER, "2025-12-01T10:00:00Z", "00000000-0000-4000-8000-000000000031"),
+        existingOrder(BRUNO, BRUNO_ORDER, "2025-12-02T10:00:00Z", "00000000-0000-4000-8000-000000000032"),
+      ],
+      users,
+    );
     stock = new InMemoryStockRepository([makeStockItem({ onHand: stockLevel(2) }, SHIRT)]);
     outbox = new InMemoryOutboxRepository();
     app = await makeTestApp({
@@ -58,6 +68,7 @@ describe("rotas de pedidos", () => {
       repositories: {
         products: new InMemoryProductRepository([makeProduct({}, SHIRT)]),
         orders,
+        users,
         stock,
         outbox,
       },
@@ -188,6 +199,50 @@ describe("rotas de pedidos", () => {
     });
   });
 
+  describe("número, cliente e busca", () => {
+    it("GET /orders: cada item com o número e o cliente", async () => {
+      const res = await app.inject({ method: "GET", url: "/orders", headers: ADMIN });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json<{ items: unknown[] }>().items).toMatchObject([
+        { id: BRUNO_ORDER, number: 2, user: { id: BRUNO, name: "Bruno Lima", email: "bruno@example.com" } },
+        { id: ANA_ORDER, number: 1, user: { id: ANA, name: "Ana Souza" } },
+      ]);
+    });
+
+    it("o pedido do checkout ganha o próximo número", async () => {
+      await app.inject({ method: "POST", url: "/orders", headers: store(ANA), payload: { cardLast4: "0001" } });
+
+      const res = await app.inject({ method: "GET", url: "/orders?search=3", headers: ADMIN });
+      expect(res.json<{ items: { number: number; userId: string }[] }>().items).toMatchObject([
+        { number: 3, userId: ANA },
+      ]);
+    });
+
+    it.each([
+      ["?search=1", [ANA_ORDER]],
+      ["?search=%232", [BRUNO_ORDER]],
+      ["?search=bruno", [BRUNO_ORDER]],
+      ["?search=SOU", [ANA_ORDER]],
+      ["?search=carla", []],
+      [`?search=bruno&userId=${ANA}`, []],
+    ])("GET /orders%s (admin)", async (query, expected) => {
+      const res = await app.inject({ method: "GET", url: `/orders${query}`, headers: ADMIN });
+
+      expect(res.statusCode).toBe(200);
+      expect(ids(res.json())).toEqual(expected);
+    });
+
+    it("GET /orders/me?search=: só dentro dos pedidos do usuário", async () => {
+      const mine = (search: string) =>
+        app.inject({ method: "GET", url: `/orders/me?search=${search}`, headers: store(ANA) });
+
+      expect(ids((await mine("1")).json())).toEqual([ANA_ORDER]);
+      expect(ids((await mine("2")).json())).toEqual([]);
+      expect(ids((await mine("bruno")).json())).toEqual([]);
+    });
+  });
+
   describe("painel (admin)", () => {
     it("GET /orders: todos, do mais recente; filtra por userId e status", async () => {
       const all = await app.inject({ method: "GET", url: "/orders", headers: ADMIN });
@@ -222,6 +277,67 @@ describe("rotas de pedidos", () => {
 
       const bad = await app.inject({ method: "GET", url: "/orders/abc", headers: ADMIN });
       expect(bad.statusCode).toBe(400);
+    });
+  });
+
+  describe("POST /orders/:id/ship (painel)", () => {
+    const PAID_ORDER = "00000000-0000-4000-8000-000000000023";
+    const ship = (id: string, headers: Record<string, string> = ADMIN) =>
+      app.inject({ method: "POST", url: `/orders/${id}/ship`, headers });
+
+    beforeEach(async () => {
+      const paid = makeOrder(
+        {
+          userId: ANA,
+          status: OrderStatusEnum.Paid,
+          lines: makeOrderLines([makeOrderItem({ productId: SHIRT }, "00000000-0000-4000-8000-000000000033")]),
+        },
+        PAID_ORDER,
+      );
+      await orders.create(paid);
+    });
+
+    it("pago → 200 com o pedido SHIPPED; order.shipped no outbox e SHIPPED no histórico", async () => {
+      const res = await ship(PAID_ORDER);
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ id: PAID_ORDER, status: "SHIPPED" });
+      expect(res.json<{ shippedAt: string | null }>().shippedAt).not.toBeNull();
+      expect(outbox.items).toMatchObject([{ type: "order.shipped", aggregateId: PAID_ORDER }]);
+
+      const history = await app.inject({ method: "GET", url: `/orders/${PAID_ORDER}/history`, headers: ADMIN });
+      expect(history.json()).toMatchObject([{ status: "SHIPPED" }]);
+    });
+
+    it("repetir num pedido já despachado → 200, sem outro evento", async () => {
+      await ship(PAID_ORDER);
+
+      const again = await ship(PAID_ORDER);
+
+      expect(again.statusCode).toBe(200);
+      expect(again.json()).toMatchObject({ status: "SHIPPED" });
+      expect(outbox.items).toHaveLength(1);
+    });
+
+    it("pedido ainda não pago → 409 invalid_order_transition, nada muda", async () => {
+      const res = await ship(ANA_ORDER); // PENDING
+
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toMatchObject({ code: "invalid_order_transition" });
+      expect((await orders.findById(ANA_ORDER))?.status).toBe(OrderStatusEnum.Pending);
+      expect(outbox.items).toEqual([]);
+    });
+
+    it("inexistente → 404; id malformado → 400", async () => {
+      expect((await ship(MISSING)).statusCode).toBe(404);
+      expect((await ship("abc")).statusCode).toBe(400);
+    });
+
+    it("sem token ou com token da loja (mesmo do dono) → 401", async () => {
+      for (const headers of [{}, store(ANA)]) {
+        expect((await ship(PAID_ORDER, headers)).statusCode).toBe(401);
+      }
+      expect((await orders.findById(PAID_ORDER))?.status).toBe(OrderStatusEnum.Paid);
     });
   });
 

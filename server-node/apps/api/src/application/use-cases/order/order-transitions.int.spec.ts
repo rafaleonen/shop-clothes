@@ -84,7 +84,11 @@ describe("transições do pedido (Postgres)", () => {
         }),
       ),
     ).toBe("applied");
-    expect(expectRight(await new ShipOrder(deps()).execute(trigger(2, "api.delivery-shipped")))).toBe("applied");
+    // O envio é um comando do painel: sem mensagem, a hora é a do relógio da api.
+    const shipped = expectRight(
+      await new ShipOrder(deps(), repositories.orders).execute({ orderId: order.id }),
+    );
+    expect(shipped.status).toBe(OrderStatusEnum.Shipped);
     expect(expectRight(await new DeliverOrder(deps()).execute(trigger(3, "api.delivery-delivered")))).toBe(
       "applied",
     );
@@ -113,6 +117,6 @@ describe("transições do pedido (Postgres)", () => {
     expect(events.map((e) => e.type).sort()).toEqual(
       ["order.created", "order.delivered", "order.paid", "order.shipped"].sort(),
     );
-    expect(await database.db.select().from(inboxMessages)).toHaveLength(3);
+    expect(await database.db.select().from(inboxMessages)).toHaveLength(2); // pago e entregue
   });
 });

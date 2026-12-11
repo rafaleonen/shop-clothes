@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { App } from "@/main/types";
+import { makeProduct } from "@test/factories/make-product";
 import { makeStockItem } from "@test/factories/make-stock-item";
 import { makeTestApp } from "@test/helpers/make-test-app";
-import { stockLevel } from "@test/helpers/value-objects";
+import { productName, sku, stockLevel } from "@test/helpers/value-objects";
+import { InMemoryProductRepository } from "@test/repositories/in-memory-product.repository";
 import { InMemoryStockRepository } from "@test/repositories/in-memory-stock.repository";
 
 const SHIRT = "00000000-0000-4000-8000-000000000011";
@@ -22,7 +24,11 @@ describe("rotas de estoque", () => {
       makeStockItem({ onHand: stockLevel(10), reserved: stockLevel(3) }, SHIRT),
       makeStockItem({ onHand: stockLevel(1) }, PANTS),
     ]);
-    app = await makeTestApp({ repositories: { stock } });
+    const products = new InMemoryProductRepository([
+      makeProduct({ name: productName("Camiseta Básica"), sku: sku("CAM-001") }, SHIRT),
+      makeProduct({ name: productName("Calça Jeans"), sku: sku("CAL-001") }, PANTS),
+    ]);
+    app = await makeTestApp({ repositories: { stock, products } });
   });
 
   afterEach(() => app.close());
@@ -74,6 +80,65 @@ describe("rotas de estoque", () => {
     );
   });
 
+  describe("GET /stock/overview", () => {
+    interface Page { items: { productId: string; product: { name: string } | null }[]; nextCursor: string | null }
+    const overview = (query = "") =>
+      app.inject({ method: "GET", url: `/stock/overview${query}`, headers: ADMIN });
+
+    it("todos os saldos com o produto, pelo nome", async () => {
+      const res = await overview();
+
+      expect(res.statusCode).toBe(200);
+      const page = res.json<Page>();
+      expect(page.items.map((item) => item.productId)).toEqual([PANTS, SHIRT]);
+      expect(page.items[1]).toEqual({
+        productId: SHIRT,
+        onHand: 10,
+        reserved: 3,
+        available: 7,
+        product: {
+          id: SHIRT,
+          sku: "CAM-001",
+          name: "Camiseta Básica",
+          priceCents: 4990,
+          imageUrl: null,
+          active: true,
+        },
+      });
+      expect(page.nextCursor).toBeNull();
+    });
+
+    it.each([
+      ["?search=camiseta", [SHIRT]],
+      ["?search=CAL-0", [PANTS]],
+      ["?search=%20", [PANTS, SHIRT]],
+      ["?search=nada", []],
+    ])("%s", async (query, expected) => {
+      const res = await overview(query);
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json<Page>().items.map((item) => item.productId)).toEqual(expected);
+    });
+
+    it("pagina pelo cursor", async () => {
+      const first = (await overview("?pageSize=1")).json<Page>();
+      expect(first.items.map((item) => item.productId)).toEqual([PANTS]);
+
+      const second = (await overview(`?pageSize=1&cursor=${first.nextCursor}`)).json<Page>();
+      expect(second.items.map((item) => item.productId)).toEqual([SHIRT]);
+      expect(second.nextCursor).toBeNull();
+    });
+
+    it.each(["?pageSize=0", "?cursor=abc", `?search=${"x".repeat(101)}`])("%s → 400", async (query) => {
+      expect((await overview(query)).statusCode).toBe(400);
+    });
+
+    it("só com token admin", async () => {
+      const res = await app.inject({ method: "GET", url: "/stock/overview", headers: STORE });
+      expect(res.statusCode).toBe(401);
+    });
+  });
+
   describe("ajustes", () => {
     it("restock soma ao físico e grava o movimento", async () => {
       const res = await adjust("restock", 5);
@@ -106,6 +171,72 @@ describe("rotas de estoque", () => {
 
     it("produto sem estoque → 404", async () => {
       expect((await adjust("restock", 1, MISSING)).statusCode).toBe(404);
+    });
+  });
+
+  describe("POST /stock/restock/batch", () => {
+    const batch = (items: unknown, headers: Record<string, string> = ADMIN) =>
+      app.inject({ method: "POST", url: "/stock/restock/batch", headers, payload: { items } });
+
+    it("soma ao físico de cada produto e devolve os saldos na ordem pedida", async () => {
+      const res = await batch([
+        { productId: SHIRT, quantity: 5 },
+        { productId: PANTS, quantity: 2 },
+      ]);
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual([
+        { productId: SHIRT, onHand: 15, reserved: 3, available: 12 },
+        { productId: PANTS, onHand: 3, reserved: 0, available: 3 },
+      ]);
+      expect(stock.movements).toMatchObject([
+        { productId: SHIRT, type: "ADJUST", quantity: 5 },
+        { productId: PANTS, type: "ADJUST", quantity: 2 },
+      ]);
+    });
+
+    it("um produto sem estoque → 404, tudo ou nada", async () => {
+      const res = await batch([
+        { productId: SHIRT, quantity: 5 },
+        { productId: MISSING, quantity: 1 },
+      ]);
+
+      expect(res.statusCode).toBe(404);
+      expect(res.json()).toMatchObject({ code: "stock_not_found" });
+      expect(stock.movements).toEqual([]);
+      expect((await stock.findByProduct(SHIRT))?.onHand.value).toBe(10);
+    });
+
+    it("uma quantidade inválida → 422, tudo ou nada", async () => {
+      const res = await batch([
+        { productId: SHIRT, quantity: 5 },
+        { productId: PANTS, quantity: 0 },
+      ]);
+
+      expect(res.statusCode).toBe(422);
+      expect(res.json()).toMatchObject({ field: "Quantity" });
+      expect(stock.movements).toEqual([]);
+    });
+
+    it.each([
+      ["lista vazia", []],
+      ["acima de 100 itens", Array.from({ length: 101 }, () => ({ productId: SHIRT, quantity: 1 }))],
+      ["produto repetido", [{ productId: SHIRT, quantity: 1 }, { productId: SHIRT, quantity: 2 }]],
+      ["productId que não é uuid", [{ productId: "abc", quantity: 1 }]],
+      ["quantity em texto", [{ productId: SHIRT, quantity: "5" }]],
+    ])("%s → 400", async (_, items) => {
+      const res = await batch(items);
+
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toMatchObject({ code: "VALIDATION_ERROR", location: "body" });
+      expect(stock.movements).toEqual([]);
+    });
+
+    it("sem token ou com token da loja → 401", async () => {
+      for (const headers of [{}, STORE]) {
+        expect((await batch([{ productId: SHIRT, quantity: 1 }], headers)).statusCode).toBe(401);
+      }
+      expect(stock.movements).toEqual([]);
     });
   });
 

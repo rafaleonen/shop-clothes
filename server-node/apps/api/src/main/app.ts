@@ -35,8 +35,9 @@ export async function buildApp({ config, pino, http }: AppDeps) {
 
   await app.register(helmet, { contentSecurityPolicy: false }); // CSP desligada: a UI do Scalar usa scripts inline
   await app.register(cors, {
-    origin: config.CORS_ORIGINS,
-    credentials: true,
+    origin: corsOrigin(config.CORS_ORIGINS),
+    credentials: true, // o web manda o cookie do refresh token (fetch com credentials: "include")
+    methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"], // o padrão do plugin é só GET,HEAD,POST
   });
 
   await app.register(cookie); // request.cookies e reply.setCookie (refresh token no HttpOnlyCookie)
@@ -53,4 +54,17 @@ export async function buildApp({ config, pino, http }: AppDeps) {
   registerRoutes(app, http);
 
   return app;
+}
+
+/**
+ * Com `credentials: true` o navegador recusa `Access-Control-Allow-Origin: *`, então o curinga
+ * vira `true` (o @fastify/cors devolve a própria origem da requisição). Senão, a lista separada
+ * por vírgula vira um array de origens exatas.
+ */
+function corsOrigin(value: string): true | string[] {
+  const origins = value
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+  return origins.includes("*") ? true : origins;
 }

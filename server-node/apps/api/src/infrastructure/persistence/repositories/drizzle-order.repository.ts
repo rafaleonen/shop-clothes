@@ -1,6 +1,7 @@
 import type {
   OrderCursor,
   OrderFilter,
+  OrderListItem,
   OrderRepository,
 } from "@/domain/repositories/order.repository";
 import type { DB } from "../client";
@@ -13,9 +14,10 @@ import {
   type CursorPageRequest,
 } from "@/core/pagination";
 import { OrderVersionConflictError } from "@/domain/errors/order.errors";
-import { orderItems, orderStatusHistory, orders } from "../drizzle/schema";
+import { orderItems, orderStatusHistory, orders, users } from "../drizzle/schema";
+import { matchesTsQuery, orderNumberOf, prefixTsQuery } from "../helpers/full-text-search";
 import { OrderMapper } from "../mappers/order.mapper";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, inArray, or, sql, type SQL } from "drizzle-orm";
 
 /** Sinal interno para desfazer a transação do update quando a version não confere. */
 class VersionConflict extends Error {}
@@ -41,16 +43,21 @@ export class DrizzleOrderRepository implements OrderRepository {
   }
 
   async find(
-    { userId, status }: OrderFilter,
+    { userId, status, search }: OrderFilter,
     { after, pageSize }: CursorPageRequest<OrderCursor>,
-  ): Promise<CursorPage<Order, OrderCursor>> {
+  ): Promise<CursorPage<OrderListItem, OrderCursor>> {
     const fetched = await this.db
-      .select()
+      .select({
+        order: getTableColumns(orders),
+        user: { id: users.id, name: users.name, email: users.email },
+      })
       .from(orders)
+      .leftJoin(users, eq(users.id, orders.userId))
       .where(
         and(
           userId === undefined ? undefined : eq(orders.userId, userId),
           status === undefined ? undefined : eq(orders.status, status),
+          search === undefined ? undefined : searchCondition(search),
           // Keyset decrescente: os pedidos mais antigos que o último da página anterior.
           after === undefined
             ? undefined
@@ -62,9 +69,9 @@ export class DrizzleOrderRepository implements OrderRepository {
       .orderBy(desc(orders.placedAt), desc(orders.id))
       .limit(pageSize + 1); // o item a mais só diz se há próxima página
     // A página sai das linhas cruas: os itens só são buscados para os pedidos que vão na resposta.
-    const page = cursorPageOf(fetched, pageSize, (row) => ({
-      placedAt: new Date(row.placedAt), // a coluna vem como texto (mode "string")
-      id: row.id,
+    const page = cursorPageOf(fetched, pageSize, ({ order }) => ({
+      placedAt: new Date(order.placedAt), // a coluna vem como texto (mode "string")
+      id: order.id,
     }));
     if (page.items.length === 0) return { items: [], nextCursor: null };
 
@@ -72,7 +79,7 @@ export class DrizzleOrderRepository implements OrderRepository {
     const itemRows = await this.db
       .select()
       .from(orderItems)
-      .where(inArray(orderItems.orderId, page.items.map((row) => row.id)))
+      .where(inArray(orderItems.orderId, page.items.map((row) => row.order.id)))
       .orderBy(asc(orderItems.sku));
     const itemsByOrder = new Map<string, typeof itemRows>();
     for (const item of itemRows) {
@@ -81,9 +88,11 @@ export class DrizzleOrderRepository implements OrderRepository {
       itemsByOrder.set(item.orderId, list);
     }
 
-    return mapCursorPage(page, (row) =>
-      OrderMapper.toDomain(row, itemsByOrder.get(row.id) ?? []),
-    );
+    return mapCursorPage(page, (row): OrderListItem => ({
+      order: OrderMapper.toDomain(row.order, itemsByOrder.get(row.order.id) ?? []),
+      number: row.order.number,
+      user: row.user,
+    }));
   }
 
   async create(order: Order): Promise<void> {
@@ -130,4 +139,25 @@ export class DrizzleOrderRepository implements OrderRepository {
       throw error;
     }
   }
+}
+
+/**
+ * `search` da listagem: o número do pedido (exato, pelo índice único) OU o nome do cliente
+ * (full-text). O nome é buscado à parte e vira uma lista de ids (InitPlan, roda uma vez):
+ * `user_id = ANY(...)` usa o índice (user_id, placed_at) e entra no BitmapOr com o do número.
+ * Um OR direto com `users.name_search` (a tabela do JOIN) obrigaria a ler todos os pedidos.
+ * Nada pesquisável (ex.: `"--"`) → não filtra.
+ */
+function searchCondition(search: string): SQL | undefined {
+  const number = orderNumberOf(search);
+  const query = prefixTsQuery(search);
+  return or(
+    number === null ? undefined : eq(orders.number, number),
+    query === null
+      ? undefined
+      : sql`${orders.userId} = ANY(ARRAY(
+          SELECT u.id FROM users u
+          WHERE ${matchesTsQuery(sql`u.name_search`, "portuguese", query)}
+        ))`,
+  );
 }

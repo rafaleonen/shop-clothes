@@ -11,25 +11,31 @@ import {
 } from "@/domain/errors/order.errors";
 import type { InvalidValueError } from "@/domain/errors/shared.errors";
 
-/** A mensagem que disparou a transição: a inbox deduplica por (eventId, consumer). */
-export interface OrderTransitionTrigger {
-  /** messageId da mensagem processada (ex.: o eventId de `delivery.shipped`). */
-  eventId: string;
-  /** Quem está processando (o nome da fila). */
-  consumer: string;
+/** O pedido a alterar e quando o fato aconteceu. */
+export interface OrderTransitionTarget {
   orderId: string;
   /**
    * Quando o fato aconteceu, segundo quem o produziu: a data no payload do delivery
-   * (`shippedAt`...) ou o `processedAt` da resposta do payment. Vira a data da transição
-   * (`paidAt`, `shippedAt`...) e o `occurredAt` do evento `order.*`. O relógio da api só marca
-   * quando a mensagem foi processada (inbox): o atraso da fila não entra no tempo de entrega.
+   * (`deliveredAt`...), o `processedAt` da resposta do payment ou, num comando do painel
+   * (`POST /orders/:id/ship`), o relógio da api. Vira a data da transição (`paidAt`,
+   * `shippedAt`...) e o `occurredAt` do evento `order.*`. Numa mensagem, o relógio da api só
+   * marca quando ela foi processada (inbox): o atraso da fila não entra no tempo de entrega.
    */
   occurredAt: Date;
 }
 
+/** A mensagem que disparou a transição: a inbox deduplica por (eventId, consumer). */
+export interface OrderTransitionTrigger extends OrderTransitionTarget {
+  /** messageId da mensagem processada (ex.: o eventId de `delivery.delivered`). */
+  eventId: string;
+  /** Quem está processando (o nome da fila). */
+  consumer: string;
+}
+
 /**
  * - `applied`: o status mudou e o evento `order.*` foi para o outbox;
- * - `duplicate`: a mesma mensagem já tinha sido processada (inbox); nada mudou;
+ * - `duplicate`: a mesma mensagem já tinha sido processada (inbox); nada mudou (só com
+ *   `OrderTransitionTrigger`);
  * - `already_applied`: outra mensagem já levou o pedido a este status; nada mudou.
  */
 export type OrderTransitionOutcome = "applied" | "duplicate" | "already_applied";
@@ -49,7 +55,9 @@ export interface OrderTransitionDependencies {
 
 /**
  * O caminho comum das transições de status, numa UnitOfWork:
- * 1. registra a mensagem na inbox (já registrada → `duplicate`);
+ * 1. se veio de uma mensagem (`OrderTransitionTrigger`), registra na inbox (já registrada →
+ *    `duplicate`). Um comando HTTP (`OrderTransitionTarget`) não tem mensagem: repetir cai em
+ *    `already_applied` no passo 3;
  * 2. carrega o pedido (não existe → OrderNotFoundError);
  * 3. já está no status de destino → `already_applied` (a entrega é at-least-once e o mesmo fato
  *    pode chegar em mensagens diferentes); qualquer outro status inválido vira
@@ -63,7 +71,7 @@ export interface OrderTransitionDependencies {
  */
 export async function applyOrderTransition<E>(
   { unitOfWork, clock, logger }: OrderTransitionDependencies,
-  trigger: OrderTransitionTrigger,
+  trigger: OrderTransitionTrigger | OrderTransitionTarget,
   target: OrderStatus,
   apply: (order: Order, now: Date, repositories: Repositories) => Promise<Either<E, void>>,
 ): Promise<Either<OrderTransitionError | E, OrderTransitionOutcome>> {
@@ -71,12 +79,14 @@ export async function applyOrderTransition<E>(
     async (repositories): Promise<Either<OrderTransitionError | E, OrderTransitionOutcome>> => {
       const { inbox, orders, outbox } = repositories;
 
-      const isNew = await inbox.register({
-        messageId: trigger.eventId,
-        consumer: trigger.consumer,
-        processedAt: clock.now(),
-      });
-      if (!isNew) return right("duplicate");
+      if ("eventId" in trigger) {
+        const isNew = await inbox.register({
+          messageId: trigger.eventId,
+          consumer: trigger.consumer,
+          processedAt: clock.now(),
+        });
+        if (!isNew) return right("duplicate");
+      }
 
       const order = await orders.findById(trigger.orderId);
       if (!order) return left(new OrderNotFoundError(trigger.orderId));
@@ -93,7 +103,11 @@ export async function applyOrderTransition<E>(
     },
   );
 
-  const ctx = { orderId: trigger.orderId, eventId: trigger.eventId, status: target };
+  const ctx = {
+    orderId: trigger.orderId,
+    ...("eventId" in trigger && { eventId: trigger.eventId }),
+    status: target,
+  };
   if (result.isLeft()) {
     logger.warn("order.transition_rejected", { ...ctx, error: result.value });
   } else if (result.value === "applied") {

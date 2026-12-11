@@ -2,7 +2,6 @@ import type { Logger } from "@/application/ports/logger";
 import { DeliverOrder } from "@/application/use-cases/order/deliver-order.use-case";
 import { MarkOrderDeliveryFailed } from "@/application/use-cases/order/mark-order-delivery-failed.use-case";
 import { MarkOrderPaymentFailed } from "@/application/use-cases/order/mark-order-payment-failed.use-case";
-import { ShipOrder } from "@/application/use-cases/order/ship-order.use-case";
 import { ProcessOrderPayment } from "@/application/use-cases/payment/process-order-payment.use-case";
 import { RefundOrder } from "@/application/use-cases/payment/refund-order.use-case";
 import { RecordBestSellersOnOrderPaid } from "@/application/use-cases/best-sellers/record-best-sellers-on-order-paid.use-case";
@@ -104,7 +103,6 @@ export async function createWorker(config: Config): Promise<Worker> {
     new RabbitMqConsumer(
       deliveryStatusQueue,
       new DeliveryStatusConsumer(
-        new ShipOrder(transitions),
         new DeliverOrder(transitions),
         new MarkOrderDeliveryFailed(transitions),
       ),

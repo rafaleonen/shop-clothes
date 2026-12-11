@@ -14,7 +14,8 @@ import {
 
 /**
  * Publica com publisher confirms: cada método só resolve quando o broker gravou a mensagem.
- * Os handlers só dão ack depois disso, então um crash no meio reentrega o `order.paid`.
+ * Os handlers só dão ack depois disso, então um crash no meio reentrega a mensagem (`order.shipped`
+ * ou o agendamento).
  *
  * O `setup` declara as filas de espera e a `delivery.deliver` antes de qualquer envio: uma
  * mensagem que expira numa espera sem a fila de destino seria descartada pelo broker.

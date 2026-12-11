@@ -31,6 +31,12 @@ const router = createBrowserRouter([
         }),
       },
       {
+        path: "/products/:id",
+        lazy: async () => ({
+          Component: (await import("./pages/product")).ProductPage,
+        }),
+      },
+      {
         path: "/cart",
         lazy: async () => ({
           Component: (await import("./pages/cart")).CartPage,

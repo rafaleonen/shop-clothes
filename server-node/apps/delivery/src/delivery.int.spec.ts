@@ -4,11 +4,17 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { delayBuckets } from "@/delivery/delay-buckets";
 import { DeliverHandler } from "@/delivery/deliver.handler";
 import { factId } from "@/delivery/fact-ids";
-import { OrderPaidHandler } from "@/delivery/order-paid.handler";
+import { OrderShippedHandler } from "@/delivery/order-shipped.handler";
 import { connectRabbitMq } from "@/messaging/rabbitmq-connection";
 import { RabbitMqConsumer } from "@/messaging/rabbitmq-consumer";
 import { RabbitMqDeliveryPublisher } from "@/messaging/rabbitmq-publisher";
-import { deadLetterQueueOf, deliverQueue, Exchanges, scheduleQueue } from "@/messaging/topology";
+import {
+  assertQueueTopology,
+  deadLetterQueueOf,
+  deliverQueue,
+  Exchanges,
+  scheduleQueue,
+} from "@/messaging/topology";
 import { systemClock } from "@/shared/clock";
 import { silentLogger } from "@/test-support/fakes";
 
@@ -26,6 +32,11 @@ describe("delivery (RabbitMQ)", () => {
   beforeAll(async () => {
     container = await new RabbitMQContainer("rabbitmq:4-alpine").start();
 
+    // O broker como a versão anterior deixou: delivery.schedule ligada ao order.paid.
+    inspector = await connect(container.getAmqpUrl());
+    inspect = await inspector.createChannel();
+    await assertQueueTopology(inspect, { queue: scheduleQueue.queue, bindings: ["order.paid"] });
+
     const waitBucketsSeconds = delayBuckets(1000, 1000, 1000);
     const publisher = new RabbitMqDeliveryPublisher(waitBucketsSeconds);
     const options = { prefetch: 5, maxRetries: 1, retryDelayMs: 100 };
@@ -37,7 +48,7 @@ describe("delivery (RabbitMQ)", () => {
         publisher,
         new RabbitMqConsumer(
           scheduleQueue,
-          new OrderPaidHandler({ publisher, clock: systemClock, logger: silentLogger, waitBucketsSeconds }),
+          new OrderShippedHandler({ publisher, clock: systemClock, logger: silentLogger, waitBucketsSeconds }),
           options,
           silentLogger,
         ),
@@ -46,8 +57,6 @@ describe("delivery (RabbitMQ)", () => {
     });
 
     // Faz o papel da fila api.delivery-status: ouve tudo da exchange delivery.
-    inspector = await connect(container.getAmqpUrl());
-    inspect = await inspector.createChannel();
     const { queue } = await inspect.assertQueue("", { exclusive: true });
     await inspect.bindQueue(queue, Exchanges.Delivery, "delivery.*");
     await inspect.consume(queue, (msg) => msg && facts.push(msg), { noAck: true });
@@ -59,41 +68,53 @@ describe("delivery (RabbitMQ)", () => {
     await container.stop();
   });
 
-  it("order.paid → delivery.shipped na hora e delivery.delivered depois da espera", async () => {
-    const paidAt = Date.now();
-    inspect.publish(Exchanges.Orders, "order.paid", Buffer.from(JSON.stringify({ userId: "u1" })), {
-      messageId: "evt-paid-1",
+  it("order.shipped → só delivery.delivered, depois da espera", async () => {
+    const shippedAt = Date.now();
+    inspect.publish(Exchanges.Orders, "order.shipped", Buffer.from(JSON.stringify({ userId: "u1" })), {
+      messageId: "evt-shipped-1",
       contentType: "application/json",
       persistent: true,
       headers: { "aggregate-id": ORDER, traceparent: TRACEPARENT },
     });
 
-    await vi.waitFor(() => expect(facts).toHaveLength(2), { timeout: 15_000, interval: 100 });
+    await vi.waitFor(() => expect(facts).toHaveLength(1), { timeout: 15_000, interval: 100 });
 
-    const [shipped, delivered] = facts as [ConsumeMessage, ConsumeMessage];
-    expect(shipped.fields.routingKey).toBe("delivery.shipped");
+    const [delivered] = facts as [ConsumeMessage];
     expect(delivered.fields.routingKey).toBe("delivery.delivered");
+    expect(delivered.properties).toMatchObject({
+      messageId: factId(ORDER, "delivered"),
+      type: "delivery.delivered",
+      appId: "delivery",
+      contentType: "application/json",
+      headers: { "aggregate-id": ORDER, traceparent: TRACEPARENT },
+    });
 
-    for (const [msg, fact] of [[shipped, "shipped"], [delivered, "delivered"]] as const) {
-      expect(msg.properties).toMatchObject({
-        messageId: factId(ORDER, fact),
-        type: `delivery.${fact}`,
-        appId: "delivery",
-        contentType: "application/json",
-        headers: { "aggregate-id": ORDER, traceparent: TRACEPARENT },
-      });
-    }
-
-    const { shippedAt } = JSON.parse(shipped.content.toString()) as { shippedAt: string };
     const { deliveredAt } = JSON.parse(delivered.content.toString()) as { deliveredAt: string };
-    expect(Date.parse(shippedAt)).toBeGreaterThanOrEqual(paidAt - 1000);
     // A fila de espera segurou a mensagem por ~1 s.
-    expect(Date.parse(deliveredAt) - Date.parse(shippedAt)).toBeGreaterThanOrEqual(900);
+    expect(Date.parse(deliveredAt) - shippedAt).toBeGreaterThanOrEqual(900);
   });
 
-  it("order.paid sem aggregate-id vai para a DLQ, sem publicar nada", async () => {
+  it("order.paid não chega mais: a ligação antiga foi desfeita (nem fato, nem DLQ)", async () => {
     const before = facts.length;
-    inspect.publish(Exchanges.Orders, "order.paid", Buffer.from("{}"), { messageId: "evt-bad", persistent: true });
+    const dlq = deadLetterQueueOf(scheduleQueue.queue);
+    const dlqBefore = (await inspect.checkQueue(dlq)).messageCount;
+
+    inspect.publish(Exchanges.Orders, "order.paid", Buffer.from("{}"), {
+      messageId: "evt-paid-old",
+      persistent: true,
+      headers: { "aggregate-id": ORDER },
+    });
+
+    // Sem fila ligada, o broker descarta: a delivery.schedule fica vazia.
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect((await inspect.checkQueue(scheduleQueue.queue)).messageCount).toBe(0);
+    expect((await inspect.checkQueue(dlq)).messageCount).toBe(dlqBefore);
+    expect(facts).toHaveLength(before);
+  });
+
+  it("order.shipped sem aggregate-id vai para a DLQ, sem publicar nada", async () => {
+    const before = facts.length;
+    inspect.publish(Exchanges.Orders, "order.shipped", Buffer.from("{}"), { messageId: "evt-bad", persistent: true });
 
     const dlq = deadLetterQueueOf(scheduleQueue.queue);
     await vi.waitFor(async () => expect((await inspect.checkQueue(dlq)).messageCount).toBe(1), { timeout: 5000 });

@@ -11,7 +11,7 @@ const quantityStepper = tv({
       'disabled:cursor-not-allowed disabled:text-disabled-text',
     ],
     icon: 'size-4',
-    value: 'inline-flex size-10 items-center justify-center font-display text-[15px] font-semibold text-fg tabular-nums',
+    value: 'inline-flex items-center justify-center font-display font-semibold text-fg tabular-nums',
     input: [
       'h-9 w-18 rounded border border-border bg-bg text-center font-display text-[15px] font-bold text-fg tabular-nums',
       'outline-none focus:border-accent',
@@ -24,6 +24,13 @@ const quantityStepper = tv({
       inline: {
         root: 'rounded border border-border',
         button: 'size-10 text-muted hover:text-fg focus-visible:text-fg',
+        value: 'size-10 text-[15px]',
+      },
+      /** Como `inline`, maior ("Quantity Stepper" da página de produto). */
+      large: {
+        root: 'rounded border border-border',
+        button: 'size-14 text-muted hover:text-fg focus-visible:text-fg',
+        value: 'size-14 text-lg',
       },
       /** Botões separados e valor editável ("Qty Input Group" no design). */
       input: {
@@ -136,7 +143,7 @@ function QuantityStepperIncrement({ className, ...props }: ComponentProps<'butto
   )
 }
 
-/** Valor somente leitura (variante `inline`). */
+/** Valor somente leitura (variantes `inline` e `large`). */
 function QuantityStepperValue({ className, ...props }: ComponentProps<'output'>) {
   const { value, variant } = useStepper()
   return (

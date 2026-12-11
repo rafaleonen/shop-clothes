@@ -7,6 +7,7 @@ import {
   validationErrorResponseSchema,
 } from "@/presentation/schemas/error.schemas";
 import {
+  catalogProductListItemSchema,
   catalogProductSchema,
   createProductBodySchema,
   listProductsQuerySchema,
@@ -36,11 +37,23 @@ export const productRoutes: FastifyPluginAsyncZod<ProductRoutesOptions> = async 
   app.get(
     "/products",
     {
+      // Público, menos as quantidades: `loadStock=true` exige o token do painel. No preHandler
+      // (e não no onRequest) porque a query já foi validada e o `loadStock` já é boolean.
+      preHandler: async (request) => {
+        if (request.query.loadStock) await authenticateAdmin(request);
+      },
       schema: {
         tags,
-        summary: "Catálogo: produtos à venda, ordenados por nome",
+        summary:
+          "Catálogo: produtos à venda, com a categoria e o inStock, ordenados por nome; busca por nome do produto ou da categoria. Com loadStock=true (token admin), também as quantidades em stock",
+        // Token opcional: só é exigido com loadStock=true.
+        security: [{}, { bearerAuth: [] }],
         querystring: listProductsQuerySchema,
-        response: { 200: pageSchema(catalogProductSchema), 400: validationErrorResponseSchema },
+        response: {
+          200: pageSchema(catalogProductListItemSchema),
+          400: validationErrorResponseSchema,
+          401: errorResponseSchema.describe("loadStock=true sem um token admin válido"),
+        },
       },
     },
     (request) => controller.list(request.query),

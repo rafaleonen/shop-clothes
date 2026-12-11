@@ -4,7 +4,7 @@ import type { Channel } from "amqplib";
  * Topologia do RabbitMQ usada pelo delivery. Os nomes compartilhados (orders, orders.dlx,
  * delivery, retry/DLQ) são contrato entre as stacks: contracts/events/README.md.
  *
- *   [orders] --order.paid--> delivery.schedule --(publica)--> [delivery] delivery.shipped
+ *   [orders] --order.shipped--> delivery.schedule   (o painel despachou: POST /orders/:id/ship)
  *                                  | agenda
  *                                  v
  *                        delivery.wait.{N}s  (TTL N s na fila, sem consumer)
@@ -20,11 +20,11 @@ export const Exchanges = {
 } as const;
 
 export const RoutingKeys = {
-  OrderPaid: "order.paid",
+  OrderShipped: "order.shipped",
 } as const;
 
+/** O delivery só publica a entrega: o envio é um fato da api (`order.shipped`). */
 export const DeliveryRoutingKeys = {
-  Shipped: "delivery.shipped",
   Delivered: "delivery.delivered",
 } as const;
 
@@ -44,12 +44,18 @@ export interface QueueDefinition {
   readonly bindings: readonly string[];
   /** Padrão: `orders`. */
   readonly exchange?: string;
+  /**
+   * Routing keys que a fila já ouviu e não ouve mais. Redeclarar a fila não apaga uma ligação
+   * antiga no broker: o setup as desfaz (`unbindQueue` de ligação inexistente não falha).
+   */
+  readonly obsoleteBindings?: readonly string[];
 }
 
-/** Recebe o `order.paid`: publica o shipped e agenda a entrega. */
+/** Recebe o `order.shipped`: agenda a entrega. Antes ouvia o `order.paid`. */
 export const scheduleQueue: QueueDefinition = {
   queue: "delivery.schedule",
-  bindings: [RoutingKeys.OrderPaid],
+  bindings: [RoutingKeys.OrderShipped],
+  obsoleteBindings: ["order.paid"],
 };
 
 /** Recebe o que expirou nas filas de espera: publica o delivered. */
@@ -76,7 +82,7 @@ export async function assertExchanges(channel: Channel): Promise<void> {
  * Declarar uma fila que já existe com OUTROS argumentos falha (PRECONDITION_FAILED).
  */
 export async function assertQueueTopology(channel: Channel, definition: QueueDefinition): Promise<void> {
-  const { queue, bindings, exchange = Exchanges.Orders } = definition;
+  const { queue, bindings, exchange = Exchanges.Orders, obsoleteBindings = [] } = definition;
   const dlq = deadLetterQueueOf(queue);
 
   await assertExchanges(channel);
@@ -95,6 +101,9 @@ export async function assertQueueTopology(channel: Channel, definition: QueueDef
   });
   for (const routingKey of bindings) {
     await channel.bindQueue(queue, exchange, routingKey);
+  }
+  for (const routingKey of obsoleteBindings) {
+    await channel.unbindQueue(queue, exchange, routingKey);
   }
 }
 

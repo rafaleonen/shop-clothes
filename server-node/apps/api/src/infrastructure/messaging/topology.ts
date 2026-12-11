@@ -36,9 +36,11 @@ export const RoutingKeys = {
   OrderRefunded: "order.refunded",
 } as const;
 
-/** Routing keys da exchange `delivery` (publicadas pelo delivery). */
+/**
+ * Routing keys da exchange `delivery` (publicadas pelo delivery). Não há mais
+ * `delivery.shipped`: o envio é um comando do painel (`POST /orders/:id/ship`).
+ */
 export const DeliveryRoutingKeys = {
-  Shipped: "delivery.shipped",
   Delivered: "delivery.delivered",
   Failed: "delivery.failed",
 } as const;
@@ -57,6 +59,11 @@ export interface QueueDefinition {
   readonly bindings: readonly string[];
   /** Exchange de onde vêm as mensagens. Padrão: `orders`. */
   readonly exchange?: string;
+  /**
+   * Routing keys que a fila já ouviu e não ouve mais. Redeclarar a fila não apaga uma ligação
+   * antiga no broker: o setup as desfaz (`unbindQueue` de ligação inexistente não falha).
+   */
+  readonly obsoleteBindings?: readonly string[];
 }
 
 export const retryQueueOf = (queue: string) => `${queue}.retry`;
@@ -87,7 +94,7 @@ export async function assertQueueTopology(
   channel: Channel,
   definition: QueueDefinition,
 ): Promise<void> {
-  const { queue, bindings, exchange = Exchanges.Orders } = definition;
+  const { queue, bindings, exchange = Exchanges.Orders, obsoleteBindings = [] } = definition;
   const dlq = deadLetterQueueOf(queue);
 
   await assertExchanges(channel);
@@ -112,5 +119,8 @@ export async function assertQueueTopology(
   });
   for (const routingKey of bindings) {
     await channel.bindQueue(queue, exchange, routingKey);
+  }
+  for (const routingKey of obsoleteBindings) {
+    await channel.unbindQueue(queue, exchange, routingKey);
   }
 }

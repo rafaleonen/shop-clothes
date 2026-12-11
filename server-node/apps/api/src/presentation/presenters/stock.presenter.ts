@@ -1,7 +1,9 @@
 import type { StockItem } from "@/domain/entities/stock-item.entity";
 import type { RecordedStockMovement } from "@/application/ports/stock-movement-reader";
+import type { StockOverviewItem } from "@/application/ports/stock-overview-reader";
 import type {
   StockMovementResponse,
+  StockOverviewResponse,
   StockResponse,
 } from "@/presentation/schemas/stock.schemas";
 
@@ -13,6 +15,17 @@ export const StockPresenter = {
       onHand: item.onHand.value,
       reserved: item.reserved.value,
       available: item.available.value,
+    };
+  },
+
+  /** Linha da listagem do painel: o saldo com o produto (ou `null`). */
+  overviewToHttp(item: StockOverviewItem): StockOverviewResponse {
+    return {
+      productId: item.productId,
+      onHand: item.onHand,
+      reserved: item.reserved,
+      available: item.available,
+      product: item.product === null ? null : { ...item.product },
     };
   },
 

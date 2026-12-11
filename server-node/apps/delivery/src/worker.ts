@@ -1,7 +1,7 @@
 import { loadEnv } from "@/config/env";
 import { delayBuckets } from "@/delivery/delay-buckets";
 import { DeliverHandler } from "@/delivery/deliver.handler";
-import { OrderPaidHandler } from "@/delivery/order-paid.handler";
+import { OrderShippedHandler } from "@/delivery/order-shipped.handler";
 import { connectRabbitMq } from "@/messaging/rabbitmq-connection";
 import { RabbitMqConsumer } from "@/messaging/rabbitmq-consumer";
 import { RabbitMqDeliveryPublisher } from "@/messaging/rabbitmq-publisher";
@@ -27,7 +27,7 @@ const consumerOptions = {
 const consumers = [
   new RabbitMqConsumer(
     scheduleQueue,
-    new OrderPaidHandler({ publisher, clock: systemClock, logger, waitBucketsSeconds }),
+    new OrderShippedHandler({ publisher, clock: systemClock, logger, waitBucketsSeconds }),
     consumerOptions,
     logger,
   ),

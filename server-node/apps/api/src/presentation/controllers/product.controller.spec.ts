@@ -37,20 +37,28 @@ describe("ProductController", () => {
       categories,
     );
     const stock = new InMemoryStockRepository([makeStockItem({}, PRODUCT)]);
+    products.useStock(stock);
     const uow = new InMemoryUnitOfWork({ categories, products, stock });
     const clock = new FixedClock(NOW);
     spy = new ReplySpy();
     sut = new ProductController({
       create: new CreateProduct(uow, { generate: () => "product-new" }, clock),
       update: new UpdateProduct(products, categories, clock),
-      list: new LoadProducts(products, stock),
+      list: new LoadProducts(products),
       findById: new LoadProductById(products, stock),
       findBySku: new LoadProductBySku(products, stock),
     });
   });
 
-  it("list: página dos ativos, apresentados (preço em centavos, datas ISO, inStock)", async () => {
+  it("list sem loadStock: inStock (público), sem as quantidades", async () => {
     const page = await sut.list({ pageSize: 10 });
+
+    expect(page.items[0]).toMatchObject({ id: PRODUCT, inStock: true });
+    expect(page.items[0]).not.toHaveProperty("stock");
+  });
+
+  it("list com loadStock: cada item traz stock e inStock", async () => {
+    const page = await sut.list({ pageSize: 10, loadStock: true });
 
     expect(page).toMatchObject({ pageSize: 10, nextCursor: null });
     expect(page.items).toEqual([
@@ -65,9 +73,20 @@ describe("ProductController", () => {
         active: true,
         createdAt: NOW.toISOString(),
         updatedAt: NOW.toISOString(),
+        stock: { onHand: 10, reserved: 0, available: 10 },
         inStock: true,
+        category: { id: CATEGORY, name: "Camisetas", slug: "camisetas" },
       },
     ]);
+  });
+
+  it("list: search filtra pelo nome do produto ou da categoria", async () => {
+    const names = async (search: string) =>
+      (await sut.list({ pageSize: 10, search })).items.map((item) => item.name);
+
+    expect(await names("básica")).toEqual(["Camiseta Básica"]);
+    expect(await names("camisetas")).toEqual(["Camiseta Básica"]); // pela categoria
+    expect(await names("calça")).toEqual([]);
   });
 
   it("findById de um inativo: inStock false", async () => {

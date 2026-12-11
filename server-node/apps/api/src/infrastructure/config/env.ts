@@ -9,7 +9,8 @@ const envSchema = z.object({
   LOG_LEVEL: z
     .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
     .default("info"),
-  CORS_ORIGINS: z.string().default("*"), // lista separada por vírgula
+  // Lista separada por vírgula; "*" aceita qualquer origem (reflete a da requisição, já que há credenciais).
+  CORS_ORIGINS: z.string().default("*"),
   REDIS_URL: z.url().default("redis://localhost:6379"),
   POSTGRES_URL: z.url().default("postgres://app:app@localhost:5432/shop"),
   // Espera máxima por um lock de linha (ex.: o FOR UPDATE do estoque no checkout). Estourou:

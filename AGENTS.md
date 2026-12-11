@@ -64,7 +64,7 @@ Os três compose usam os mesmos nomes de serviço (`api`, `worker`, `payment`, `
 | api           | Dona do Postgres. Catálogo, carrinho (Redis), checkout, pedidos, SSE de status                                                        |
 | worker        | Mesma imagem da api, outro comando. Relay do outbox, retenção e os consumers: consome `order.created` e pede a cobrança ao payment via HTTP com idempotency key; consome `delivery.*` e aplica envio, entrega ou falha; no `order.delivery_failed`, pede o estorno; best-sellers e liberação de estoque |
 | payment       | Simula gateway de pagamento, com taxa de falha e latência configuráveis. Assíncrono: aceita com 202 (`PENDING`) e avisa o resultado por webhook em `POST /webhooks/payments` da api (com retry), que aplica `PAID` / `PAYMENT_FAILED` / `REFUNDED` |
-| delivery      | Consome `order.paid`, publica `delivery.shipped` na hora e, depois de 3 a 5 min (filas de espera com TTL + dead-letter exchange, uma por atraso), `delivery.delivered`. O simulador Node sempre entrega (não emite `delivery.failed`) |
+| delivery      | Consome `order.shipped` (o painel despachou) e, depois de 3 a 5 min (filas de espera com TTL + dead-letter exchange, uma por atraso), `delivery.delivered`. O simulador Node sempre entrega (não emite `delivery.failed`) |
 | notifications | Escuta `order.*` e notifica por email (Mailpit) e push no celular (ntfy) através de uma interface `Notifier`                          |
 
 ## Bibliotecas por stack
@@ -82,7 +82,7 @@ Os três compose usam os mesmos nomes de serviço (`api`, `worker`, `payment`, `
 
 | Agregado     | Tabelas                    | Notas                                                                                                                                                                                                        |
 | ------------ | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Order        | `orders`, `order_items`, `order_status_history` | `OrderItem` é entidade interna. Itens guardam snapshot (`unit_price_cents`, `product_name`, `sku`). Pedido guarda `card_last_4`, `total_cents`, `payment_reference`, `refund_reference`, `failure_reason`, timestamps de transição e `version`. Status (`order_status`): `PENDING`, `PAID`, `PAYMENT_FAILED`, `SHIPPED`, `DELIVERED`, `DELIVERY_FAILED`, `REFUNDED`. |
+| Order        | `orders`, `order_items`, `order_status_history` | `OrderItem` é entidade interna. Itens guardam snapshot (`unit_price_cents`, `product_name`, `sku`). Pedido guarda `card_last_4`, `total_cents`, `payment_reference`, `refund_reference`, `failure_reason`, timestamps de transição e `version`, mais o `number` (bigint identity, único, atribuído pelo banco: o "pedido #123" para pessoas; a identidade continua sendo o uuid). Status (`order_status`): `PENDING`, `PAID`, `PAYMENT_FAILED`, `SHIPPED`, `DELIVERED`, `DELIVERY_FAILED`, `REFUNDED`. |
 | Product      | `products`                 | `category_id` (obrigatório), `sku` único, preço atual em centavos, ativo/inativo. Sem estoque e sem variações (tamanho/cor).                                                                                                                           |
 | Category     | `categories`               | `name`, `slug` único, `parent_id` (árvore; `null` = raiz).                                                                                                                                                   |
 | Cart         | Redis `cart:{userId}`      | Um por usuário; linhas produto → quantidade, sem preço (copiado no checkout).                                                                                                                                |
@@ -103,6 +103,8 @@ Os três compose usam os mesmos nomes de serviço (`api`, `worker`, `payment`, `
 
 ### Tabelas técnicas (não são domínio)
 
+- Busca textual (migration 0011): colunas `tsvector` geradas pelo banco, com índice GIN, em `products` (`name_search`, `sku_search`), `categories` (`name_search`) e `users` (`name_search`). Nenhuma stack grava nelas; as consultas usam `to_tsquery` com prefixos na mesma configuração da coluna (`portuguese` nos nomes, `simple` no SKU).
+
 - `outbox_messages` (`id`, `aggregate_type`, `aggregate_id`, `type`, `payload jsonb`, `headers jsonb` com `traceparent`, `created_at`, `published_at`): gravada na mesma transação do agregado; um relay publica com `FOR UPDATE SKIP LOCKED` e confirm. Garantia at-least-once.
 - `inbox_messages` (`message_id`, `consumer`, `processed_at`, PK composta): inserida com `ON CONFLICT DO NOTHING` na mesma transação do efeito de negócio; se não inseriu, é duplicata e só dá `ack`.
 - `idempotency_keys` (`user_id`, `scope`, `key`, `request_fingerprint`, `resource_id`, `created_at`): `Idempotency-Key` das requisições HTTP, gravada na mesma transação do efeito.
@@ -115,11 +117,12 @@ Os três compose usam os mesmos nomes de serviço (`api`, `worker`, `payment`, `
 1. A api grava o pedido como `pending`, reserva estoque e publica `order.created` via **transactional outbox**.
 2. O worker da api processa o pagamento (HTTP no payment), grava `PAID` ou `PAYMENT_FAILED` e publica `order.paid` ou `order.payment_failed` pelo outbox.
 3. Se o pagamento falha, a **saga** libera o estoque reservado. Se a entrega falha, há estorno.
-4. O delivery agenda a entrega com TTL + DLX e publica `delivery.shipped` e depois `delivery.delivered` (ou `delivery.failed`); o worker da api aplica cada um e publica o `order.*` correspondente.
-5. O notifications avisa o cliente a cada mudança de status.
-6. O web acompanha o status do pedido em tempo real por SSE.
+4. O painel despacha o pedido pago (`POST /orders/{id}/ship`, token `admin`): a api grava `SHIPPED` e publica `order.shipped`. Só pedido `PAID` pode ser despachado; repetir num `SHIPPED` não muda nada.
+5. O delivery ouve o `order.shipped`, agenda a entrega com TTL + DLX e publica `delivery.delivered` (ou `delivery.failed`); o worker da api aplica e publica o `order.*` correspondente.
+6. O notifications avisa o cliente a cada mudança de status.
+7. O web acompanha o status do pedido em tempo real por SSE.
 
-Só a api (processo HTTP e worker) escreve no banco e publica `order.*`; payment responde por HTTP e delivery publica os próprios fatos (`delivery.*`). _(Substitui a decisão anterior de um serviço `workers` separado e de o delivery publicar `order.shipped`/`order.delivered`.)_
+Só a api (processo HTTP e worker) escreve no banco e publica `order.*`; payment responde por HTTP e delivery publica os próprios fatos (`delivery.*`). _(Substitui a decisão anterior de um serviço `workers` separado e de o delivery publicar `order.shipped`/`order.delivered`.)_ O envio é um comando do painel, não do delivery. _(Substitui a decisão anterior de o envio ser automático: o delivery publicava `delivery.shipped` ao consumir o `order.paid`.)_
 
 ## Infra compartilhada
 

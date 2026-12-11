@@ -9,11 +9,26 @@ export type OrderHistory = ApiResponse<"/orders/me/{id}/history", "get">;
 export type OrderHistoryEntry = OrderHistory[number];
 
 export type OrdersPage = ApiResponse<"/orders/me", "get">;
+/**
+ * Item das listagens (`/orders/me` e `/orders`): o pedido mais o `number` (sequencial, o
+ * "#123" da tela) e o `user` (LEFT JOIN; `null` se sumir). O detalhe (`Order`) não traz os dois.
+ */
+export type OrderListItem = OrdersPage["items"][number];
+export type OrderCustomer = NonNullable<OrderListItem["user"]>;
 
-/** Filtros de "meus pedidos"; o `cursor` é controlado pela query infinita. */
+/**
+ * Filtros de "meus pedidos"; o `cursor` é controlado pela query infinita. `search`: o número
+ * do pedido (`123` ou `#123`).
+ */
 export type MyOrdersListParams = Omit<ApiQuery<"/orders/me", "get">, "cursor">;
-/** Filtros do painel (cliente e status). */
+/**
+ * Filtros do painel (cliente e status). `search`: o número do pedido (`123` ou `#123`) ou o
+ * nome do cliente (prefixos).
+ */
 export type OrdersListParams = Omit<ApiQuery<"/orders", "get">, "cursor">;
+
+/** Uma página da listagem do painel: os filtros mais o `cursor` (ausente = primeira). */
+export type OrdersPageParams = OrdersListParams & { cursor?: string };
 
 export type PlaceOrderInput = ApiBody<"/orders", "post"> & {
   /**

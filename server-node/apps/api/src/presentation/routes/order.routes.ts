@@ -11,6 +11,7 @@ import {
   listMyOrdersQuerySchema,
   listOrdersQuerySchema,
   orderIdParamsSchema,
+  orderListItemSchema,
   orderSchema,
   orderStatusHistorySchema,
   placeOrderBodySchema,
@@ -75,10 +76,10 @@ export const orderRoutes: FastifyPluginAsyncZod<OrderRoutesOptions> = async (
       schema: {
         ...bearer,
         tags,
-        summary: "Pedidos do usuário logado, do mais recente para o mais antigo",
+        summary: "Pedidos do usuário logado, do mais recente para o mais antigo; busca por número",
         querystring: listMyOrdersQuerySchema,
         response: {
-          200: pageSchema(orderSchema),
+          200: pageSchema(orderListItemSchema),
           400: validationErrorResponseSchema,
           401: errorResponseSchema,
         },
@@ -134,10 +135,10 @@ export const orderRoutes: FastifyPluginAsyncZod<OrderRoutesOptions> = async (
       schema: {
         ...bearer,
         tags,
-        summary: "Todos os pedidos, filtráveis por cliente e status (admin)",
+        summary: "Todos os pedidos, com o cliente, filtráveis por cliente e status; busca por número ou nome do cliente (admin)",
         querystring: listOrdersQuerySchema,
         response: {
-          200: pageSchema(orderSchema),
+          200: pageSchema(orderListItemSchema),
           400: validationErrorResponseSchema,
           401: errorResponseSchema,
         },
@@ -184,5 +185,30 @@ export const orderRoutes: FastifyPluginAsyncZod<OrderRoutesOptions> = async (
       },
     },
     (request, reply) => controller.findHistory(request.params, reply),
+  );
+
+  app.post(
+    "/orders/:id/ship",
+    {
+      onRequest: authenticateAdmin,
+      schema: {
+        ...bearer,
+        tags,
+        summary:
+          "Despacha um pedido pago: PAID → SHIPPED e publica order.shipped, que inicia a entrega (admin). Repetir num pedido já despachado não muda nada",
+        params: orderIdParamsSchema,
+        response: {
+          200: orderSchema,
+          400: validationErrorResponseSchema,
+          401: errorResponseSchema,
+          404: errorResponseSchema,
+          409: errorResponseSchema.describe(
+            "O pedido não está pago (invalid_order_transition) ou foi alterado ao mesmo tempo (order_version_conflict); confira e tente de novo",
+          ),
+          503: lockTimeoutResponseSchema,
+        },
+      },
+    },
+    (request, reply) => controller.ship(request.params, reply),
   );
 };

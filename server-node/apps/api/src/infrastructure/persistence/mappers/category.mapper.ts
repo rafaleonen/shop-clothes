@@ -6,7 +6,8 @@ import type { categories } from "../drizzle/schema";
 import { CategoryName } from "@/domain/value-objects/category-name.vo";
 import { Slug } from "@/domain/value-objects/slug.vo";
 
-type CategoryRow = typeof categories.$inferSelect;
+/** Sem o vetor de busca (`categoryColumns`): o mapper não precisa dele. */
+type CategoryRow = Omit<typeof categories.$inferSelect, "nameSearch">;
 type NewCategoryRow = typeof categories.$inferInsert;
 
 export const CategoryMapper = {

@@ -2,6 +2,7 @@ import type { FastifyReply } from "fastify";
 import type { LoadOrderById } from "@/application/use-cases/order/load-order-by-id.use-case";
 import type { LoadOrderStatusHistory } from "@/application/use-cases/order/load-order-status-history.use-case";
 import type { LoadOrders } from "@/application/use-cases/order/load-orders.use-case";
+import type { ShipOrder } from "@/application/use-cases/order/ship-order.use-case";
 import type { PlaceOrder } from "@/application/use-cases/order/place-order.use-case";
 import { handleDomainError } from "@/presentation/errors/error-handler";
 import { presentPage } from "@/presentation/presenters/page.presenter";
@@ -19,6 +20,7 @@ export interface OrderUseCases {
   list: LoadOrders;
   findById: LoadOrderById;
   history: LoadOrderStatusHistory;
+  ship: ShipOrder;
 }
 
 /**
@@ -50,14 +52,15 @@ export class OrderController {
     return reply.status(201).send(OrderPresenter.toHttp(order));
   }
 
-  async listMine(userId: string, { status, cursor, pageSize }: ListMyOrdersQuery) {
+  async listMine(userId: string, { status, search, cursor, pageSize }: ListMyOrdersQuery) {
     const orders = await this.useCases.list.execute({
       userId,
       pageSize,
       ...(cursor !== undefined && { cursor }),
       ...(status !== undefined && { status }),
+      ...(search !== undefined && { search }),
     });
-    return presentPage(orders, pageSize, (order) => OrderPresenter.toHttp(order));
+    return presentPage(orders, pageSize, (item) => OrderPresenter.toListHttp(item));
   }
 
   /** Pedido do usuário logado; o de outro usuário responde 404. */
@@ -76,14 +79,15 @@ export class OrderController {
     return result.value.map((change) => OrderPresenter.statusChangeToHttp(change));
   }
 
-  async list({ userId, status, cursor, pageSize }: ListOrdersQuery) {
+  async list({ userId, status, search, cursor, pageSize }: ListOrdersQuery) {
     const orders = await this.useCases.list.execute({
       pageSize,
       ...(cursor !== undefined && { cursor }),
       ...(userId !== undefined && { userId }),
       ...(status !== undefined && { status }),
+      ...(search !== undefined && { search }),
     });
-    return presentPage(orders, pageSize, (order) => OrderPresenter.toHttp(order));
+    return presentPage(orders, pageSize, (item) => OrderPresenter.toListHttp(item));
   }
 
   async findById({ id }: OrderIdParams, reply: FastifyReply) {
@@ -98,5 +102,13 @@ export class OrderController {
     if (result.isLeft()) return handleDomainError(result.value, reply);
 
     return result.value.map((change) => OrderPresenter.statusChangeToHttp(change));
+  }
+
+  /** Painel: despacha um pedido pago. Já despachado → 200 com o pedido como está. */
+  async ship({ id }: OrderIdParams, reply: FastifyReply) {
+    const result = await this.useCases.ship.execute({ orderId: id });
+    if (result.isLeft()) return handleDomainError(result.value, reply);
+
+    return OrderPresenter.toHttp(result.value);
   }
 }

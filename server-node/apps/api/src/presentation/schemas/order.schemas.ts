@@ -34,6 +34,24 @@ export const orderSchema = z.object({
   refundedAt: nullableDate,
 });
 
+/** O cliente do pedido na listagem (LEFT JOIN em `users`). */
+export const orderCustomerSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  email: z.string(),
+});
+
+/** Um item das listagens de pedidos: o pedido, o número e o cliente. */
+export const orderListItemSchema = orderSchema.extend({
+  number: z
+    .number()
+    .int()
+    .describe("Número sequencial do pedido, para pessoas (a identidade continua sendo o `id`)."),
+  user: orderCustomerSchema
+    .nullable()
+    .describe("null se o usuário não for encontrado (a FK impede; o LEFT JOIN não promete)."),
+});
+
 /** Uma linha da linha do tempo do pedido (`order_status_history`). */
 export const orderStatusChangeSchema = z.object({
   status: z.enum(OrderStatusEnum),
@@ -55,6 +73,14 @@ const orderCursorSchema = z.object({
 
 export const listMyOrdersQuerySchema = cursorQuerySchema(orderCursorSchema).extend({
   status: z.enum(OrderStatusEnum).optional(),
+  search: z
+    .string()
+    .trim()
+    .max(100)
+    .optional()
+    .describe(
+      "Número do pedido (`123` ou `#123`, exato) ou busca textual no nome do cliente: cada palavra é o começo de uma palavra do nome.",
+    ),
 });
 
 export const listOrdersQuerySchema = listMyOrdersQuerySchema.extend({
@@ -86,6 +112,7 @@ export const placeOrderHeadersSchema = z.looseObject({
 });
 
 export type OrderResponse = z.infer<typeof orderSchema>;
+export type OrderListItemResponse = z.infer<typeof orderListItemSchema>;
 export type OrderStatusChangeResponse = z.infer<typeof orderStatusChangeSchema>;
 export type OrderIdParams = z.infer<typeof orderIdParamsSchema>;
 export type ListMyOrdersQuery = z.infer<typeof listMyOrdersQuerySchema>;

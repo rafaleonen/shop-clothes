@@ -12,7 +12,7 @@ const envSchema = z
     /** Tentativas extras depois da primeira falha, antes da DLQ. */
     RABBITMQ_MAX_RETRIES: z.coerce.number().int().nonnegative().default(5),
     RABBITMQ_RETRY_DELAY_MS: z.coerce.number().int().positive().default(5000),
-    /** Espera entre o shipped e o delivered: sorteada entre MIN e MAX, em degraus de STEP. */
+    /** Espera entre o order.shipped (o painel despachou) e o delivered: sorteada entre MIN e MAX, em degraus de STEP. */
     DELIVERY_MIN_DELAY_MS: z.coerce.number().int().min(1000).default(180_000),
     DELIVERY_MAX_DELAY_MS: z.coerce.number().int().min(1000).default(300_000),
     DELIVERY_DELAY_STEP_MS: z.coerce.number().int().min(1000).default(30_000),

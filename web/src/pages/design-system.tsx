@@ -64,7 +64,15 @@ import {
 } from '../shared/ui'
 import hero from '../shared/assets/hero.png'
 
-const statuses: OrderStatus[] = ['pendente', 'pago', 'falhou', 'enviado', 'entregue']
+const statuses: OrderStatus[] = [
+  'pendente',
+  'pago',
+  'falhou',
+  'enviado',
+  'entregue',
+  'entrega-falhou',
+  'estornado',
+]
 const publishStatuses: PublishStatus[] = ['ativo', 'rascunho', 'arquivado']
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -173,6 +181,11 @@ export function DesignSystemPage() {
 
       <Section title="Quantidade, status e avatar">
         <QuantityStepper.Root value={qty} onValueChange={setQty} max={10}>
+          <QuantityStepper.Decrement />
+          <QuantityStepper.Value />
+          <QuantityStepper.Increment />
+        </QuantityStepper.Root>
+        <QuantityStepper.Root variant="large" value={qty} onValueChange={setQty} max={10}>
           <QuantityStepper.Decrement />
           <QuantityStepper.Value />
           <QuantityStepper.Increment />

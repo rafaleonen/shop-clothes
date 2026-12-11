@@ -713,7 +713,9 @@ paths:
                 additionalProperties: false
   /products:
     get:
-      summary: "Catálogo: produtos à venda, ordenados por nome"
+      summary: "Catálogo: produtos à venda, com a categoria e o inStock, ordenados por
+        nome; busca por nome do produto ou da categoria. Com loadStock=true
+        (token admin), também as quantidades em stock"
       tags: &a3
         - products
       parameters:
@@ -740,6 +742,29 @@ paths:
           name: categoryId
           required: false
           description: Só os produtos desta categoria.
+        - schema:
+            type: string
+            maxLength: 100
+          in: query
+          name: search
+          required: false
+          description: 'Busca textual no nome do produto ou da categoria: cada palavra é o
+            começo de uma palavra ("cami bran" encontra "Camiseta Branca"), com
+            radical em português e sem diferenciar maiúsculas.'
+        - schema:
+            type: string
+            enum:
+              - "true"
+              - "false"
+          in: query
+          name: loadStock
+          required: false
+          description: "true: cada item traz também stock (físico, reservado, disponível).
+            Exige o token admin (sem ele → 401). Padrão: false, só o inStock
+            (público)."
+      security:
+        - {}
+        - bearerAuth: []
       responses:
         "200":
           description: Default Response
@@ -790,6 +815,53 @@ paths:
                           type: boolean
                           description: "À venda e com saldo disponível (físico − reservado). Foto do
                             momento: a garantia é a reserva no checkout."
+                        stock:
+                          description: Só com loadStock=true (token admin). null = o produto não tem
+                            registro de estoque.
+                          anyOf:
+                            - type: object
+                              properties:
+                                onHand:
+                                  type: integer
+                                  minimum: -9007199254740991
+                                  maximum: 9007199254740991
+                                  description: "Físico: unidades no armazém."
+                                reserved:
+                                  type: integer
+                                  minimum: -9007199254740991
+                                  maximum: 9007199254740991
+                                  description: Reservado por pedidos ainda não pagos.
+                                available:
+                                  type: integer
+                                  minimum: -9007199254740991
+                                  maximum: 9007199254740991
+                                  description: Físico − reservado.
+                              required:
+                                - onHand
+                                - reserved
+                                - available
+                              additionalProperties: false
+                            - type: "null"
+                        category:
+                          anyOf:
+                            - type: object
+                              properties:
+                                id:
+                                  type: string
+                                  format: uuid
+                                  pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+                                name:
+                                  type: string
+                                slug:
+                                  type: string
+                              required:
+                                - id
+                                - name
+                                - slug
+                              additionalProperties: false
+                            - type: "null"
+                          description: null se a categoria não for encontrada (a FK impede; o LEFT JOIN
+                            não promete).
                       required:
                         - id
                         - categoryId
@@ -802,6 +874,7 @@ paths:
                         - createdAt
                         - updatedAt
                         - inStock
+                        - category
                       additionalProperties: false
                   pageSize:
                     type: integer
@@ -850,6 +923,24 @@ paths:
                   - message
                   - issues
                 additionalProperties: false
+        "401":
+          description: loadStock=true sem um token admin válido
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  field:
+                    type: string
+                required:
+                  - code
+                  - message
+                additionalProperties: false
+                description: loadStock=true sem um token admin válido
     post:
       summary: Cadastra um produto à venda, com estoque zerado (admin)
       tags: *a3
@@ -1798,6 +1889,168 @@ paths:
                   - code
                   - message
                 additionalProperties: false
+  /stock/overview:
+    get:
+      summary: Todos os saldos com o produto, por nome; busca por nome ou SKU (admin)
+      tags: *a5
+      parameters:
+        - schema:
+            type: string
+          in: query
+          name: cursor
+          required: false
+          description: "O `nextCursor` da página anterior. Ausente: primeira página."
+        - schema:
+            default: 10
+            type: integer
+            minimum: 1
+            maximum: 100
+          in: query
+          name: pageSize
+          required: false
+          description: "Itens por página, até 100. Padrão: 10."
+        - schema:
+            type: string
+            maxLength: 100
+          in: query
+          name: search
+          required: false
+          description: Parte do nome ou do SKU do produto, sem diferenciar maiúsculas.
+      security: *a6
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    readOnly: true
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        productId:
+                          type: string
+                          format: uuid
+                          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+                        onHand:
+                          type: integer
+                          minimum: -9007199254740991
+                          maximum: 9007199254740991
+                        reserved:
+                          type: integer
+                          minimum: -9007199254740991
+                          maximum: 9007199254740991
+                        available:
+                          type: integer
+                          minimum: -9007199254740991
+                          maximum: 9007199254740991
+                        product:
+                          anyOf:
+                            - type: object
+                              properties:
+                                id:
+                                  type: string
+                                  format: uuid
+                                  pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+                                sku:
+                                  type: string
+                                name:
+                                  type: string
+                                priceCents:
+                                  type: integer
+                                  minimum: -9007199254740991
+                                  maximum: 9007199254740991
+                                imageUrl:
+                                  type:
+                                    - string
+                                    - "null"
+                                active:
+                                  type: boolean
+                              required:
+                                - id
+                                - sku
+                                - name
+                                - priceCents
+                                - imageUrl
+                                - active
+                              additionalProperties: false
+                            - type: "null"
+                          description: null se o produto não for encontrado (a FK impede; o LEFT JOIN não
+                            promete).
+                      required:
+                        - productId
+                        - onHand
+                        - reserved
+                        - available
+                        - product
+                      additionalProperties: false
+                  pageSize:
+                    type: integer
+                    minimum: -9007199254740991
+                    maximum: 9007199254740991
+                  nextCursor:
+                    description: "Passe em `?cursor=` para a próxima página. null: esta é a última."
+                    type:
+                      - string
+                      - "null"
+                required:
+                  - items
+                  - pageSize
+                  - nextCursor
+                additionalProperties: false
+        "400":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - VALIDATION_ERROR
+                  message:
+                    type: string
+                  location:
+                    type: string
+                  issues:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field:
+                          type: string
+                        message:
+                          type: string
+                      required:
+                        - field
+                        - message
+                      additionalProperties: false
+                required:
+                  - code
+                  - message
+                  - issues
+                additionalProperties: false
+        "401":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  field:
+                    type: string
+                required:
+                  - code
+                  - message
+                additionalProperties: false
   /stock/{productId}:
     get:
       summary: "Saldo de um produto: físico, reservado e disponível (admin)"
@@ -2225,6 +2478,197 @@ paths:
                   - code
                   - message
                 additionalProperties: false
+        "503":
+          description: Recurso ocupado (lock_timeout); nada foi gravado. Repita depois do
+            `Retry-After`.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  field:
+                    type: string
+                required:
+                  - code
+                  - message
+                additionalProperties: false
+                description: Recurso ocupado (lock_timeout); nada foi gravado. Repita depois do
+                  `Retry-After`.
+  /stock/restock/batch:
+    post:
+      summary: "Entrada de mercadoria em lote, tudo ou nada: soma ao físico de cada
+        produto e devolve os saldos na ordem pedida (admin)"
+      tags: *a5
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                items:
+                  minItems: 1
+                  maxItems: 100
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      productId:
+                        type: string
+                        format: uuid
+                        pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+                      quantity:
+                        type: number
+                        description: Unidades, inteiro maior que zero.
+                    required:
+                      - productId
+                      - quantity
+                  description: Um item por produto, até 100. Tudo ou nada.
+              required:
+                - items
+      security: *a6
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    productId:
+                      type: string
+                      format: uuid
+                      pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+                    onHand:
+                      type: integer
+                      minimum: -9007199254740991
+                      maximum: 9007199254740991
+                    reserved:
+                      type: integer
+                      minimum: -9007199254740991
+                      maximum: 9007199254740991
+                    available:
+                      type: integer
+                      minimum: -9007199254740991
+                      maximum: 9007199254740991
+                  required:
+                    - productId
+                    - onHand
+                    - reserved
+                    - available
+                  additionalProperties: false
+        "400":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - VALIDATION_ERROR
+                  message:
+                    type: string
+                  location:
+                    type: string
+                  issues:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field:
+                          type: string
+                        message:
+                          type: string
+                      required:
+                        - field
+                        - message
+                      additionalProperties: false
+                required:
+                  - code
+                  - message
+                  - issues
+                additionalProperties: false
+        "401":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  field:
+                    type: string
+                required:
+                  - code
+                  - message
+                additionalProperties: false
+        "404":
+          description: "Algum produto sem registro de estoque: nada é gravado"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  field:
+                    type: string
+                required:
+                  - code
+                  - message
+                additionalProperties: false
+                description: "Algum produto sem registro de estoque: nada é gravado"
+        "409":
+          description: "Conflito de version: só acontece com uma escrita sem lock (bug);
+            tente de novo"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  field:
+                    type: string
+                required:
+                  - code
+                  - message
+                additionalProperties: false
+                description: "Conflito de version: só acontece com uma escrita sem lock (bug);
+                  tente de novo"
+        "422":
+          description: "Alguma quantidade inválida: nada é gravado"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  field:
+                    type: string
+                required:
+                  - code
+                  - message
+                additionalProperties: false
+                description: "Alguma quantidade inválida: nada é gravado"
         "503":
           description: Recurso ocupado (lock_timeout); nada foi gravado. Repita depois do
             `Retry-After`.
@@ -3200,7 +3644,8 @@ paths:
                 description: Recurso ocupado (lock_timeout); nada foi gravado. Repita depois do
                   `Retry-After`.
     get:
-      summary: Todos os pedidos, filtráveis por cliente e status (admin)
+      summary: Todos os pedidos, com o cliente, filtráveis por cliente e status; busca
+        por número ou nome do cliente (admin)
       tags: *a9
       parameters:
         - schema:
@@ -3231,6 +3676,14 @@ paths:
           in: query
           name: status
           required: false
+        - schema:
+            type: string
+            maxLength: 100
+          in: query
+          name: search
+          required: false
+          description: "Número do pedido (`123` ou `#123`, exato) ou busca textual no nome
+            do cliente: cada palavra é o começo de uma palavra do nome."
         - schema:
             type: string
             format: uuid
@@ -3370,6 +3823,32 @@ paths:
                               format: date-time
                               pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
                             - type: "null"
+                        number:
+                          type: integer
+                          minimum: -9007199254740991
+                          maximum: 9007199254740991
+                          description: Número sequencial do pedido, para pessoas (a identidade continua
+                            sendo o `id`).
+                        user:
+                          anyOf:
+                            - type: object
+                              properties:
+                                id:
+                                  type: string
+                                  format: uuid
+                                  pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+                                name:
+                                  type: string
+                                email:
+                                  type: string
+                              required:
+                                - id
+                                - name
+                                - email
+                              additionalProperties: false
+                            - type: "null"
+                          description: null se o usuário não for encontrado (a FK impede; o LEFT JOIN não
+                            promete).
                       required:
                         - id
                         - userId
@@ -3387,6 +3866,8 @@ paths:
                         - deliveredAt
                         - deliveryFailedAt
                         - refundedAt
+                        - number
+                        - user
                       additionalProperties: false
                   pageSize:
                     type: integer
@@ -3454,7 +3935,8 @@ paths:
                 additionalProperties: false
   /orders/me:
     get:
-      summary: Pedidos do usuário logado, do mais recente para o mais antigo
+      summary: Pedidos do usuário logado, do mais recente para o mais antigo; busca
+        por número
       tags: *a9
       parameters:
         - schema:
@@ -3485,6 +3967,14 @@ paths:
           in: query
           name: status
           required: false
+        - schema:
+            type: string
+            maxLength: 100
+          in: query
+          name: search
+          required: false
+          description: "Número do pedido (`123` ou `#123`, exato) ou busca textual no nome
+            do cliente: cada palavra é o começo de uma palavra do nome."
       security: *a10
       responses:
         "200":
@@ -3616,6 +4106,32 @@ paths:
                               format: date-time
                               pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
                             - type: "null"
+                        number:
+                          type: integer
+                          minimum: -9007199254740991
+                          maximum: 9007199254740991
+                          description: Número sequencial do pedido, para pessoas (a identidade continua
+                            sendo o `id`).
+                        user:
+                          anyOf:
+                            - type: object
+                              properties:
+                                id:
+                                  type: string
+                                  format: uuid
+                                  pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+                                name:
+                                  type: string
+                                email:
+                                  type: string
+                              required:
+                                - id
+                                - name
+                                - email
+                              additionalProperties: false
+                            - type: "null"
+                          description: null se o usuário não for encontrado (a FK impede; o LEFT JOIN não
+                            promete).
                       required:
                         - id
                         - userId
@@ -3633,6 +4149,8 @@ paths:
                         - deliveredAt
                         - deliveryFailedAt
                         - refundedAt
+                        - number
+                        - user
                       additionalProperties: false
                   pageSize:
                     type: integer
@@ -4379,6 +4897,271 @@ paths:
                   - code
                   - message
                 additionalProperties: false
+  /orders/{id}/ship:
+    post:
+      summary: "Despacha um pedido pago: PAID → SHIPPED e publica order.shipped, que
+        inicia a entrega (admin). Repetir num pedido já despachado não muda
+        nada"
+      tags: *a9
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+            pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+          in: path
+          name: id
+          required: true
+      security: *a10
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                    pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+                  userId:
+                    type: string
+                    format: uuid
+                    pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+                  status:
+                    type: string
+                    enum:
+                      - PENDING
+                      - PAID
+                      - PAYMENT_FAILED
+                      - SHIPPED
+                      - DELIVERED
+                      - DELIVERY_FAILED
+                      - REFUNDED
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+                        productId:
+                          type: string
+                          format: uuid
+                          pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+                        sku:
+                          type: string
+                        productName:
+                          type: string
+                        unitPriceCents:
+                          type: integer
+                          minimum: -9007199254740991
+                          maximum: 9007199254740991
+                        quantity:
+                          type: integer
+                          minimum: -9007199254740991
+                          maximum: 9007199254740991
+                        subtotalCents:
+                          type: integer
+                          minimum: -9007199254740991
+                          maximum: 9007199254740991
+                      required:
+                        - id
+                        - productId
+                        - sku
+                        - productName
+                        - unitPriceCents
+                        - quantity
+                        - subtotalCents
+                      additionalProperties: false
+                  totalCents:
+                    type: integer
+                    minimum: -9007199254740991
+                    maximum: 9007199254740991
+                  cardLast4:
+                    type: string
+                  paymentReference:
+                    type:
+                      - string
+                      - "null"
+                  refundReference:
+                    type:
+                      - string
+                      - "null"
+                  failureReason:
+                    description: Motivo da falha de pagamento ou de entrega.
+                    type:
+                      - string
+                      - "null"
+                  placedAt:
+                    type: string
+                    format: date-time
+                    pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+                  paidAt:
+                    anyOf:
+                      - type: string
+                        format: date-time
+                        pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+                      - type: "null"
+                  failedAt:
+                    anyOf:
+                      - type: string
+                        format: date-time
+                        pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+                      - type: "null"
+                    description: Falha de pagamento.
+                  shippedAt:
+                    anyOf:
+                      - type: string
+                        format: date-time
+                        pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+                      - type: "null"
+                  deliveredAt:
+                    anyOf:
+                      - type: string
+                        format: date-time
+                        pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+                      - type: "null"
+                  deliveryFailedAt:
+                    anyOf:
+                      - type: string
+                        format: date-time
+                        pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+                      - type: "null"
+                  refundedAt:
+                    anyOf:
+                      - type: string
+                        format: date-time
+                        pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
+                      - type: "null"
+                required:
+                  - id
+                  - userId
+                  - status
+                  - items
+                  - totalCents
+                  - cardLast4
+                  - paymentReference
+                  - refundReference
+                  - failureReason
+                  - placedAt
+                  - paidAt
+                  - failedAt
+                  - shippedAt
+                  - deliveredAt
+                  - deliveryFailedAt
+                  - refundedAt
+                additionalProperties: false
+        "400":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - VALIDATION_ERROR
+                  message:
+                    type: string
+                  location:
+                    type: string
+                  issues:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field:
+                          type: string
+                        message:
+                          type: string
+                      required:
+                        - field
+                        - message
+                      additionalProperties: false
+                required:
+                  - code
+                  - message
+                  - issues
+                additionalProperties: false
+        "401":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  field:
+                    type: string
+                required:
+                  - code
+                  - message
+                additionalProperties: false
+        "404":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  field:
+                    type: string
+                required:
+                  - code
+                  - message
+                additionalProperties: false
+        "409":
+          description: O pedido não está pago (invalid_order_transition) ou foi alterado
+            ao mesmo tempo (order_version_conflict); confira e tente de novo
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  field:
+                    type: string
+                required:
+                  - code
+                  - message
+                additionalProperties: false
+                description: O pedido não está pago (invalid_order_transition) ou foi alterado
+                  ao mesmo tempo (order_version_conflict); confira e tente de
+                  novo
+        "503":
+          description: Recurso ocupado (lock_timeout); nada foi gravado. Repita depois do
+            `Retry-After`.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  field:
+                    type: string
+                required:
+                  - code
+                  - message
+                additionalProperties: false
+                description: Recurso ocupado (lock_timeout); nada foi gravado. Repita depois do
+                  `Retry-After`.
   /sessions/signup:
     post:
       summary: Cadastro de cliente, já logado na loja (grava o cookie da loja)

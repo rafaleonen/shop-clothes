@@ -3,6 +3,7 @@ import { CategoryNotFoundError } from "@/domain/errors/category.errors";
 import { SkuAlreadyInUseError } from "@/domain/errors/product.errors";
 import { makeCategory } from "@test/factories/make-category";
 import { makeProduct } from "@test/factories/make-product";
+import { makeStockItem } from "@test/factories/make-stock-item";
 import { expectLeft, expectRight } from "@test/helpers/either";
 import { startTestDatabase, type TestDatabase } from "@test/helpers/postgres";
 import {
@@ -10,11 +11,14 @@ import {
   imageUrl,
   money,
   productName,
+  quantity,
   sku,
   slug,
+  stockLevel,
 } from "@test/helpers/value-objects";
 import { DrizzleCategoryRepository } from "./drizzle-category.repository";
 import { DrizzleProductRepository } from "./drizzle-product.repository";
+import { DrizzleStockRepository } from "./drizzle-stock.repository";
 
 const CATEGORY_ID = "00000000-0000-4000-8000-000000000001";
 const OTHER_CATEGORY_ID = "00000000-0000-4000-8000-000000000002";
@@ -177,7 +181,8 @@ describe("DrizzleProductRepository", () => {
       );
     });
 
-    const ids = (page: { items: readonly { id: string }[] }) => page.items.map((p) => p.id);
+    const ids = (page: { items: readonly { product: { id: string } }[] }) =>
+      page.items.map((item) => item.product.id);
 
     it("só os ativos, ordenados por nome", async () => {
       const found = await repository.find({ onlyActive: true }, FIRST_PAGE);
@@ -241,6 +246,122 @@ describe("DrizzleProductRepository", () => {
       const after = first.nextCursor!;
       const second = await repository.find({ onlyActive: false }, { after, pageSize: 2 });
       expect(ids(second)).toEqual([SHIRT_ID]); // com OFFSET viria PANTS_ID de novo
+    });
+
+    it("cada produto vem com a sua categoria (LEFT JOIN)", async () => {
+      const found = await repository.find({ onlyActive: true }, FIRST_PAGE);
+
+      expect(found.items.map((item) => item.category)).toEqual([
+        { id: OTHER_CATEGORY_ID, name: "Calças", slug: "calcas" },
+        { id: CATEGORY_ID, name: "Camisetas", slug: "camisetas" },
+      ]);
+    });
+
+    describe("withStock (LEFT JOIN no estoque)", () => {
+      beforeEach(async () => {
+        const stock = new DrizzleStockRepository(database.db);
+        // Camiseta: 2 físicos, 1 reservado; Antiga (inativa): com saldo; Calça: sem linha.
+        expectRight(
+          await stock.create(
+            makeStockItem({ onHand: stockLevel(2), reserved: stockLevel(1) }, SHIRT_ID),
+          ),
+        );
+        expectRight(await stock.create(makeStockItem({}, MISSING_ID)));
+      });
+
+      it("sem withStock: inStock (pelo LEFT JOIN) sem as quantidades", async () => {
+        const found = await repository.find({ onlyActive: false }, FIRST_PAGE);
+
+        expect(found.items.map((item) => [item.product.id, item.inStock])).toEqual([
+          [MISSING_ID, false], // inativa, com saldo
+          [PANTS_ID, false], // sem linha em stock
+          [SHIRT_ID, true],
+        ]);
+        expect(found.items.every((item) => !("stock" in item))).toBe(true);
+      });
+
+      it("stock com físico, reservado e disponível; inStock só à venda e com disponível > 0", async () => {
+        const found = await repository.find({ onlyActive: false, withStock: true }, FIRST_PAGE);
+
+        expect(found.items.map((item) => [item.product.id, item.stock, item.inStock])).toEqual([
+          [MISSING_ID, { onHand: 10, reserved: 0, available: 10 }, false], // inativa, com saldo
+          [PANTS_ID, null, false], // sem linha em stock: o LEFT JOIN mantém o produto
+          [SHIRT_ID, { onHand: 2, reserved: 1, available: 1 }, true],
+        ]);
+      });
+
+      it("o que sobrou do físico está reservado → false", async () => {
+        const stock = new DrizzleStockRepository(database.db);
+        const item = (await stock.findByProduct(SHIRT_ID))!;
+        expectRight(item.writeOff(quantity(1), CREATED_AT)); // físico 1, reservado 1
+        expectRight(await stock.update(item));
+
+        const found = await repository.find({ onlyActive: true, withStock: true }, FIRST_PAGE);
+
+        expect(found.items.find((i) => i.product.id === SHIRT_ID)).toMatchObject({
+          stock: { onHand: 1, reserved: 1, available: 0 },
+          inStock: false,
+        });
+      });
+
+      it("combina com a busca e a paginação", async () => {
+        const found = await repository.find(
+          { onlyActive: true, withStock: true, search: "camis" },
+          { pageSize: 1 },
+        );
+
+        expect(found.items.map((item) => [item.product.id, item.inStock])).toEqual([
+          [SHIRT_ID, true],
+        ]);
+        expect(found.nextCursor).toBeNull();
+      });
+    });
+
+    describe("search (full-text)", () => {
+      const search = async (term: string, onlyActive = false) =>
+        ids(await repository.find({ onlyActive, search: term }, FIRST_PAGE));
+
+      it.each([
+        ["nome do produto", "jeans", [PANTS_ID]],
+        ["prefixo, sem diferenciar maiúsculas", "CAMI BÁS", [SHIRT_ID]],
+        // A "Antiga" só entra pelo nome da categoria ("Camisetas").
+        ["nome da categoria", "camisetas", [MISSING_ID, SHIRT_ID]],
+        ["radical: o plural do produto encontra pelo nome e pela categoria", "calças", [PANTS_ID]],
+        ["stopword ignorada", "calça de", [PANTS_ID]],
+        ["o SKU não entra na busca de produtos", "CAM-001", []],
+        ["palavras em campos diferentes não se somam", "jeans camisetas", []],
+        ["sem resultado", "moletom", []],
+        ["sem nada pesquisável: não filtra", "--", [MISSING_ID, PANTS_ID, SHIRT_ID]],
+      ])("%s (%j)", async (_, term, expected) => {
+        expect(await search(term)).toEqual(expected);
+      });
+
+      it("combina com onlyActive e categoryId", async () => {
+        expect(await search("camisetas", true)).toEqual([SHIRT_ID]);
+        expect(
+          ids(
+            await repository.find(
+              { onlyActive: false, categoryId: OTHER_CATEGORY_ID, search: "camisetas" },
+              FIRST_PAGE,
+            ),
+          ),
+        ).toEqual([]);
+      });
+
+      it("pagina pelo cursor dentro da busca", async () => {
+        const first = await repository.find(
+          { onlyActive: false, search: "camisetas" },
+          { pageSize: 1 },
+        );
+        expect(ids(first)).toEqual([MISSING_ID]);
+
+        const second = await repository.find(
+          { onlyActive: false, search: "camisetas" },
+          { after: first.nextCursor!, pageSize: 1 },
+        );
+        expect(ids(second)).toEqual([SHIRT_ID]);
+        expect(second.nextCursor).toBeNull();
+      });
     });
 
     it("categoria sem produtos devolve página vazia", async () => {

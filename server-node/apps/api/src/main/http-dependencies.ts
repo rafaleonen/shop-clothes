@@ -1,5 +1,6 @@
 import type { OrderStatusHistoryReader } from "@/application/ports/order-status-history-reader";
 import type { StockMovementReader } from "@/application/ports/stock-movement-reader";
+import type { StockOverviewReader } from "@/application/ports/stock-overview-reader";
 import type { Clock } from "@/application/ports/clock";
 import type { Hasher } from "@/application/ports/hasher";
 import type { IdGenerator } from "@/application/ports/id-generator";
@@ -25,6 +26,7 @@ import { MarkOrderPaymentFailed } from "@/application/use-cases/order/mark-order
 import { MarkOrderRefunded } from "@/application/use-cases/order/mark-order-refunded.use-case";
 import { LoadOrderStatusHistory } from "@/application/use-cases/order/load-order-status-history.use-case";
 import { LoadOrders } from "@/application/use-cases/order/load-orders.use-case";
+import { ShipOrder } from "@/application/use-cases/order/ship-order.use-case";
 import { PlaceOrder } from "@/application/use-cases/order/place-order.use-case";
 import { ApplyPaymentWebhook } from "@/application/use-cases/payment/apply-payment-webhook.use-case";
 import { CreateProduct } from "@/application/use-cases/product/create-product.use-case";
@@ -39,10 +41,12 @@ import { Logout } from "@/application/use-cases/sessions/logout.use-case";
 import { RefreshSession } from "@/application/use-cases/sessions/refresh-session.use-case";
 import { SessionIssuer } from "@/application/use-cases/sessions/session-issuer";
 import { Signup } from "@/application/use-cases/sessions/signup.use-case";
+import { LoadStock } from "@/application/use-cases/stock/load-stock.use-case";
 import { LoadStockByProduct } from "@/application/use-cases/stock/load-stock-by-product.use-case";
 import { LoadStockByProducts } from "@/application/use-cases/stock/load-stock-by-products.use-case";
 import { LoadStockMovements } from "@/application/use-cases/stock/load-stock-movements.use-case";
 import { RestockProduct } from "@/application/use-cases/stock/restock-product.use-case";
+import { RestockProducts } from "@/application/use-cases/stock/restock-products.use-case";
 import { WriteOffStock } from "@/application/use-cases/stock/write-off-stock.use-case";
 import { ChangeUserPassword } from "@/application/use-cases/user/change-user-password.use-case";
 import { CreateUser } from "@/application/use-cases/user/create-user.use-case";
@@ -93,6 +97,8 @@ export interface HttpDependenciesInput {
   carts: CartRepository;
   /** Leitura do extrato de estoque (não é repositório de agregado). */
   stockMovements: StockMovementReader;
+  /** Listagem do estoque com o produto, para o painel (não é repositório de agregado). */
+  stockOverview: StockOverviewReader;
   /** Leitura do histórico de status dos pedidos (não é repositório de agregado). */
   orderStatusHistory: OrderStatusHistoryReader;
   /** Para os casos de uso que gravam mais de um agregado (ex.: produto + saldo de estoque). */
@@ -122,6 +128,7 @@ export function createHttpDependencies({
   repositories,
   carts,
   stockMovements,
+  stockOverview,
   orderStatusHistory,
   unitOfWork,
   idGenerator,
@@ -176,7 +183,7 @@ export function createHttpDependencies({
       products: new ProductController({
         create: new CreateProduct(unitOfWork, idGenerator, clock),
         update: new UpdateProduct(products, categories, clock),
-        list: new LoadProducts(products, stock),
+        list: new LoadProducts(products),
         findById: new LoadProductById(products, stock),
         findBySku: new LoadProductBySku(products, stock),
       }),
@@ -199,12 +206,15 @@ export function createHttpDependencies({
         list: new LoadOrders(orders),
         findById: new LoadOrderById(orders),
         history: new LoadOrderStatusHistory(orders, orderStatusHistory),
+        ship: new ShipOrder(transitions, orders),
       }),
       stock: new StockController({
+        load: new LoadStock(stockOverview),
         findByProduct: new LoadStockByProduct(stock),
         findByProducts: new LoadStockByProducts(stock),
         movements: new LoadStockMovements(stock, stockMovements),
         restock: new RestockProduct(unitOfWork, clock),
+        restockBatch: new RestockProducts(unitOfWork, clock),
         writeOff: new WriteOffStock(unitOfWork, clock),
       }),
       carts: new CartController({

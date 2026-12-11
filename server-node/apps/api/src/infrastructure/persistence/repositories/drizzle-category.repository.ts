@@ -3,6 +3,7 @@ import type {
   CategoryWriteError,
 } from "@/domain/repositories/category.repository";
 import type { DB } from "../client";
+import { categoryColumns } from "../columns";
 import type { Category } from "@/domain/entities/category.entity";
 import { left, right, type Either } from "@/core/either";
 import {
@@ -34,7 +35,7 @@ export class DrizzleCategoryRepository implements CategoryRepository {
 
   async find(): Promise<Category[]> {
     const rows = await this.db
-      .select()
+      .select(categoryColumns)
       .from(categories)
       .orderBy(asc(categories.name));
 
@@ -43,7 +44,7 @@ export class DrizzleCategoryRepository implements CategoryRepository {
 
   async findById(id: string): Promise<Category | null> {
     const [row] = await this.db
-      .select()
+      .select(categoryColumns)
       .from(categories)
       .where(eq(categories.id, id))
       .limit(1);
@@ -53,7 +54,7 @@ export class DrizzleCategoryRepository implements CategoryRepository {
 
   async findBySlug(slug: string): Promise<Category | null> {
     const [row] = await this.db
-      .select()
+      .select(categoryColumns)
       .from(categories)
       .where(eq(categories.slug, slug))
       .limit(1);
@@ -63,7 +64,7 @@ export class DrizzleCategoryRepository implements CategoryRepository {
 
   async findChildren(parentId: string | null): Promise<Category[]> {
     const rows = await this.db
-      .select()
+      .select(categoryColumns)
       .from(categories)
       .where(
         parentId === null

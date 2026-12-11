@@ -181,17 +181,17 @@ describe("RabbitMQ (publisher + consumer)", () => {
 
   it("fila ligada à exchange delivery recebe o que o delivery publica (e só isso)", async () => {
     const handler = new ScriptedHandler();
-    await start(handler, "delivery.shipped", undefined, Exchanges.Delivery);
+    await start(handler, "delivery.delivered", undefined, Exchanges.Delivery);
 
     // Publicado como o delivery publicaria: direto na exchange `delivery`.
     inspect.publish(
       Exchanges.Delivery,
-      "delivery.shipped",
-      Buffer.from(JSON.stringify({ shippedAt: "2026-12-10T14:30:00.000Z" })),
+      "delivery.delivered",
+      Buffer.from(JSON.stringify({ deliveredAt: "2026-12-10T14:30:00.000Z" })),
       { messageId: "delivery-1", headers: { "aggregate-id": "order-1" } },
     );
     // A mesma routing key na exchange de pedidos não chega a esta fila.
-    inspect.publish(Exchanges.Orders, "delivery.shipped", Buffer.from("{}"), {
+    inspect.publish(Exchanges.Orders, "delivery.delivered", Buffer.from("{}"), {
       messageId: "orders-1",
       headers: { "aggregate-id": "order-1" },
     });
@@ -199,10 +199,51 @@ describe("RabbitMQ (publisher + consumer)", () => {
     await vi.waitFor(() => expect(handler.received).toHaveLength(1), { timeout: 5000 });
     expect(handler.received[0]).toMatchObject({
       messageId: "delivery-1",
-      routingKey: "delivery.shipped",
+      routingKey: "delivery.delivered",
       aggregateId: "order-1",
-      body: { shippedAt: "2026-12-10T14:30:00.000Z" },
+      body: { deliveredAt: "2026-12-10T14:30:00.000Z" },
     });
+  });
+
+  it("obsoleteBindings: desfaz a ligação antiga; num broker novo (sem a ligação) não falha", async () => {
+    const queue = "test.obsolete";
+    const old: QueueDefinition = { queue, bindings: ["delivery.shipped"], exchange: Exchanges.Delivery };
+    const current: QueueDefinition = {
+      queue,
+      bindings: ["delivery.delivered"],
+      exchange: Exchanges.Delivery,
+      obsoleteBindings: ["delivery.shipped"],
+    };
+    const handler = new ScriptedHandler();
+    const connectWith = async (definition: QueueDefinition) => {
+      const logger = new SpyLogger();
+      const connection = await connectRabbitMq({
+        url: container.getAmqpUrl(),
+        participants: [new RabbitMqConsumer(definition, handler, { prefetch: 5, maxRetries: 0, retryDelayMs: 100 }, logger)],
+        logger,
+        initialMaxRetries: 0,
+      });
+      opened.push(connection);
+      return connection;
+    };
+
+    // A versão anterior ligou o delivery.shipped; a atual desfaz (e a 2ª vez já não acha a ligação).
+    await (await connectWith(old)).close();
+    await connectWith(current);
+    await connectWith(current);
+
+    inspect.publish(Exchanges.Delivery, "delivery.shipped", Buffer.from("{}"), {
+      messageId: "old-1",
+      headers: { "aggregate-id": "order-1" },
+    });
+    inspect.publish(Exchanges.Delivery, "delivery.delivered", Buffer.from("{}"), {
+      messageId: "new-1",
+      headers: { "aggregate-id": "order-1" },
+    });
+
+    await vi.waitFor(() => expect(handler.received.length).toBeGreaterThanOrEqual(1), { timeout: 5000 });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(handler.received.map((m) => m.routingKey)).toEqual(["delivery.delivered"]);
   });
 
   it("stop espera a mensagem em processamento terminar antes de fechar", async () => {

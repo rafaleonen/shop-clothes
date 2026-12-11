@@ -5,7 +5,8 @@ import { PersonName } from "@/domain/value-objects/person-name.vo";
 import { Phone } from "@/domain/value-objects/phone.vo";
 import type { users } from "../drizzle/schema";
 
-type UserRow = typeof users.$inferSelect;
+/** Sem o vetor de busca (`userColumns`): o mapper não precisa dele. */
+type UserRow = Omit<typeof users.$inferSelect, "nameSearch">;
 type NewUserRow = typeof users.$inferInsert;
 
 /**

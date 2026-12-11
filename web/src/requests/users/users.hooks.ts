@@ -11,8 +11,9 @@ import {
   userByEmailQueryOptions,
   userQueryOptions,
   usersInfiniteQueryOptions,
+  usersPageQueryOptions,
 } from "./users.queries";
-import type { UsersListParams } from "./users.types";
+import type { UsersListParams, UsersPageParams } from "./users.types";
 
 export function useMe() {
   return useQuery(meQueryOptions());
@@ -20,6 +21,11 @@ export function useMe() {
 
 export function useUsers(params: UsersListParams = {}) {
   return useInfiniteQuery(usersInfiniteQueryOptions(params));
+}
+
+/** Uma página por vez, pelo `cursor` (ver `usersPageQueryOptions`). */
+export function useUsersPage(params: UsersPageParams = {}) {
+  return useQuery(usersPageQueryOptions(params));
 }
 
 export function useUser(id: string) {

@@ -1,4 +1,8 @@
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import {
+  infiniteQueryOptions,
+  keepPreviousData,
+  queryOptions,
+} from "@tanstack/react-query";
 import {
   getMyOrder,
   getMyOrderHistory,
@@ -8,7 +12,11 @@ import {
   listOrders,
 } from "./orders.api";
 import { ordersKeys } from "./orders.keys";
-import type { MyOrdersListParams, OrdersListParams } from "./orders.types";
+import type {
+  MyOrdersListParams,
+  OrdersListParams,
+  OrdersPageParams,
+} from "./orders.types";
 
 // Loja.
 
@@ -47,6 +55,18 @@ export function ordersInfiniteQueryOptions(params: OrdersListParams = {}) {
       listOrders({ ...params, cursor: pageParam }, signal),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+  });
+}
+
+/**
+ * Uma página da listagem do painel (anterior/próxima). Enquanto a próxima carrega,
+ * mantém a anterior na tela (`isPlaceholderData`).
+ */
+export function ordersPageQueryOptions(params: OrdersPageParams = {}) {
+  return queryOptions({
+    queryKey: ordersKeys.page(params),
+    queryFn: ({ signal }) => listOrders(params, signal),
+    placeholderData: keepPreviousData,
   });
 }
 

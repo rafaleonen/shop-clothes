@@ -19,7 +19,7 @@ import { applyOrderTransition } from "./apply-order-transition";
 
 const NOW = new Date("2026-12-10T15:00:00Z");
 const AT = new Date("2026-12-10T14:58:00Z"); // hora do fato (≠ do relógio da api)
-const CONSUMER = "api.delivery-shipped";
+const CONSUMER = "api.delivery-status";
 const trigger = { eventId: "event-1", consumer: CONSUMER, orderId: "order-1", occurredAt: AT };
 
 /** Outro processo alterou o pedido entre a leitura e o update. */
