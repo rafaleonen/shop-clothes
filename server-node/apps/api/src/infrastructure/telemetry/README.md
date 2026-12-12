@@ -43,6 +43,8 @@ As duas primeiras são validadas com Zod (`loadTelemetryConfig`); as outras são
 | Logs (pino) | `@opentelemetry/instrumentation-pino` | `trace_id`, `span_id`, `trace_flags` em toda linha logada dentro de um span, e cópia de cada log para o Loki |
 | Runtime | `@opentelemetry/instrumentation-runtime-node` | Event loop (delay, utilização), GC, heap |
 | RabbitMQ | **à mão** (`messaging-telemetry.ts`) | Spans PRODUCER/CONSUMER e `messaging.process.duration` |
+| Pedidos (negócio) | **à mão**, porta `OrderMetrics` (`application/ports/order-metrics.ts`), adaptador `OtelOrderMetrics` (`otel-order-metrics.ts`) | `shop.order.status_changes` e `shop.order.time_since_placed` |
+| Filas do RabbitMQ | **scrape do Prometheus** no plugin `rabbitmq_prometheus` (não passa pela api) | `rabbitmq_detailed_queue_*` |
 
 `/health`, `/docs` e `/openapi.json` ficam fora dos traces (só poluiriam o Tempo).
 
@@ -77,6 +79,9 @@ Por que à mão e não `@opentelemetry/instrumentation-amqplib`: com o outbox, q
 | `db_client_operation_duration_seconds` | `db_operation_name`, `db_collection_name` | Latência das queries |
 | `db_client_connection_count` / `_max` / `_pending_requests` | `db_client_connection_state` (`idle`, `used`) | Pool de conexões: saturação sob carga (k6) |
 | `nodejs_eventloop_*`, `v8js_*` | | Saúde do processo; comparar stacks no k6 |
+| `shop_order_status_changes_total` | `order_status` | Negócio: uma por transição aplicada (o checkout conta como `PENDING`) |
+| `shop_order_time_since_placed_seconds` | `order_status` | Negócio: do checkout até a transição, pela hora do fato (`DELIVERED` = tempo até a entrega) |
+| `rabbitmq_detailed_queue_messages_ready` / `_unacked` / `_messages` / `_consumers` | `queue` | Profundidade de cada fila (principal, `.retry`, `.dlq`) e consumidores ligados |
 
 Exemplos de PromQL:
 
@@ -92,7 +97,35 @@ histogram_quantile(0.99, sum by (le, http_route) (rate(http_server_request_durat
 
 # Mensagens por fila e desfecho (ack / retry / dead_letter)
 sum by (messaging_destination_name, messaging_outcome) (rate(messaging_process_duration_seconds_count[5m]))
+
+# Pedidos por minuto
+sum(rate(shop_order_status_changes_total{order_status="PENDING"}[5m])) * 60
+
+# Taxa de recusa do pagamento na última hora
+sum(increase(shop_order_status_changes_total{order_status="PAYMENT_FAILED"}[1h]))
+  / sum(increase(shop_order_status_changes_total{order_status=~"PAID|PAYMENT_FAILED"}[1h]))
+
+# Tempo até a entrega, p95
+histogram_quantile(0.95, sum by (le) (rate(shop_order_time_since_placed_seconds_bucket{order_status="DELIVERED"}[30m])))
+
+# SLO do checkout: fração dos POST /orders abaixo de 500 ms (meta: 0,99)
+sum(rate(http_server_request_duration_seconds_bucket{service_name="api", http_route="/orders", http_request_method="POST", le="0.5"}[1h]))
+  / sum(rate(http_server_request_duration_seconds_count{service_name="api", http_route="/orders", http_request_method="POST"}[1h]))
+
+# Mensagens paradas nas DLQs
+sum by (queue) (rabbitmq_detailed_queue_messages{queue=~".*\\.dlq$"})
 ```
+
+### Métricas de negócio (`OrderMetrics`)
+
+- A porta fica em `application/ports` (os casos de uso não conhecem o OpenTelemetry). `applyOrderTransition` chama `statusChanged` **depois do commit e só quando o resultado é `applied`**: duplicata (inbox) e `already_applied` não contam, então a reentrega at-least-once não infla os números. O `PlaceOrder` conta o pedido novo como `PENDING` (a repetição pela `Idempotency-Key` não conta).
+- O tempo usa a **hora do fato** (`occurredAt` da transição, ver **Hora do fato** no ARCHITECTURE.md) menos o `placedAt`: o atraso da fila e do retry não entra. Relógios diferentes (gateway, delivery) podem dar um valor levemente negativo, gravado como 0.
+- Ligada nos dois processos: o `composition-root` da api (checkout, envio, webhook de pagamento) e o do worker (desistência do pagamento, entrega). Sem adaptador (testes, export do OpenAPI), `noOrderMetrics` não faz nada; nos testes, `SpyOrderMetrics` guarda as chamadas.
+- A taxa de recusa inclui a desistência por gateway indisponível (também é `PAYMENT_FAILED`).
+
+### Profundidade das filas (RabbitMQ)
+
+Não vem da api: o Prometheus do otel-lgtm faz scrape direto do plugin `rabbitmq_prometheus` (`rabbitmq:15692`, habilitado na imagem `rabbitmq:4-management`). A config fica em `infra/otel-lgtm/prometheus.yaml`, montada por cima da padrão da imagem (é uma cópia dela mais o `scrape_configs`). O endpoint é o `/metrics/detailed` com as famílias `queue_coarse_metrics` e `queue_consumer_count`: o `/metrics` comum agrega todas as filas e não tem o label `queue`.
 
 Requisição sem rota (404 de URL inexistente) não tem `http_route`: é o esperado.
 
@@ -103,16 +136,19 @@ Requisição sem rota (404 de URL inexistente) não tem `http_route`: é o esper
 | Um trace | Explore → Tempo → Search, `service.name = api` (ou cole o `trace_id` de um log) |
 | Logs de um trace | Explore → Loki: `{service_name="api"} \| trace_id="<id>"` |
 | Métricas | Explore → Prometheus, com as queries acima |
+| Visão geral | Dashboards → pasta **shop-clothes** → **shop-clothes: visão geral** (negócio, RED da api com o SLO do checkout, RED dos consumers, profundidade das filas e DLQs, pool do pg e event loop) |
+
+O dashboard é provisionado de `infra/otel-lgtm/dashboards/shop-clothes.json` (provider em `infra/otel-lgtm/dashboards.yaml`, montados no `compose.base.yml`). Dá para editar pela UI, mas a mudança não volta para o arquivo: exporte o JSON (Share → Export) e substitua o arquivo. Mudou o arquivo: recrie o container (`docker compose ... up -d otel-lgtm`).
 
 O `service.name` é `api` (HTTP) e `api-worker` (relay, consumers, retenção) em todas as stacks (uma de pé por vez); um trace de checkout passa pelos dois, ligado pelo `traceparent` gravado no outbox. No Tempo, Node, Python e Go se separam pelo atributo de resource `telemetry.sdk.language`. Nas métricas ele **não** vira label (o otel-lgtm promove só `service_*`, `deployment_environment_name` e `host_name`): para comparar as stacks no k6, compare janelas de tempo, ou faça cada stack mandar `OTEL_RESOURCE_ATTRIBUTES` com um atributo próprio quando isso for necessário.
 
 ## 6. Testes
 
 - `trace-context.spec.ts` e `messaging/messaging-telemetry.spec.ts` sobem um SDK mínimo em memória (`InMemorySpanExporter`, propagador W3C) e conferem pai/filho, headers e atributos.
+- `otel-order-metrics.spec.ts` registra um `MeterProvider` com `InMemoryMetricExporter` e confere contagem e tempo por status.
 - Nos demais testes não há SDK registrado: a API do OpenTelemetry vira no-op (spans vazios, `inject` sem headers). Nada a configurar.
 
 ## Pendências
 
-- **Métricas de negócio** (pedidos/min, taxa de recusa, tempo até entrega) entram com o checkout e os consumers de status, atrás de uma porta em `application/ports`.
-- **Profundidade das filas**: vem do RabbitMQ (plugin `rabbitmq_prometheus`), não da api.
-- **Dashboards, alertas e SLOs** no Grafana.
+- **Alertas**: o SLO do checkout e as DLQs aparecem no dashboard com limiar, mas nenhuma regra de alerta avisa sozinha (faltaria o provisioning de alerting do Grafana).
+- **Delivery e notification** ainda sem SDK do OpenTelemetry: os consumers deles não aparecem no RED (as filas deles aparecem, pelo scrape do RabbitMQ).

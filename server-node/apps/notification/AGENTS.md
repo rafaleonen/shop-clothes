@@ -22,6 +22,7 @@ OrderNotificationHandler (uma instância por fila):
 - **Erros:** routing key fora de `order.*`, payload fora do contrato ou pedido inexistente → `InvalidMessageError` → DLQ direto. Postgres, Redis, SMTP ou ntfy fora (ou ntfy com resposta não 2xx) → retry. Usuário sem telefone → push `skipped` (log `notification.skipped`), marcada como tratada.
 - **ntfy:** POST em `{NTFY_URL}/phone-{phone}`, com o corpo em texto e `Title`, `Tags` e `Priority` nos headers. Título com acento vai em RFC 2047 (`=?UTF-8?B?...?=`), que o ntfy decodifica. O `ntfy-phones` do `infra/compose.base.yml` assina os tópicos dos usuários do seed.
 - **`traceparent`:** só vai para o log. Ainda sem SDK do OpenTelemetry.
+- **Routing key no retry:** a cópia do retry leva a key original no header `x-original-routing-key`, porque a volta da fila de retry é por dead-letter e troca a key pelo nome da fila; `toIncomingMessage` usa o header (`originalRoutingKeyOf`). Sem ele, toda mensagem que passasse pelo retry iria para a DLQ como routing key inesperada. Contrato em `contracts/events/README.md`.
 - `src/messaging` é uma cópia adaptada do delivery, só com o lado do consumo (conexão com recovery, consumer com retry/DLQ e topologia). Candidata a virar `packages/messaging`.
 - Os handlers (`src/notifications`) dependem das portas `Notifier`, `RecipientDirectory` e `Deduplicator`. Os adaptadores ficam em `src/notifications/*-notifier.ts` e `src/infrastructure`.
 

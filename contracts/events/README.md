@@ -54,6 +54,7 @@ Não há `delivery.shipped`: o envio é um fato da api (`order.shipped`), dispar
 | header `aggregate-id`  | Id do agregado (o pedido).                                |
 | header `traceparent`   | Contexto W3C do trace, para continuar o trace no consumer. |
 | header `x-retry-count` | Quantas vezes a mensagem voltou do retry (ausente = primeira entrega). |
+| header `x-original-routing-key` | Só nas cópias do retry e do reprocessamento da DLQ: a routing key de publicação. O consumer usa este header, quando existe, no lugar da routing key da entrega (que, depois do retry, é o nome da fila). |
 | corpo                  | `payload` do evento em JSON.                              |
 
 Mensagem sem `message_id`, sem `aggregate-id` ou com corpo que não é JSON é inválida: vai para a DLQ sem retry.
@@ -93,6 +94,7 @@ A fila `api.delivery-status` se liga à exchange `delivery`; o retry e a DLQ con
 - Ack manual e `prefetch` (padrão 10).
 - **Sucesso:** `ack`.
 - **Mensagem inválida:** `nack` sem requeue → `orders.dlx` → `{fila}.dlq`.
-- **Erro transitório:** copia a mensagem para `{fila}.retry` com `expiration` (atraso, padrão 5 s) e `x-retry-count + 1`, espera a confirmação do broker e dá `ack` na original. Ao expirar, volta para `{fila}`. Depois de `maxRetries` (padrão 5): `nack` → DLQ.
+- **Erro transitório:** copia a mensagem para `{fila}.retry` com `expiration` (atraso, padrão 5 s), `x-retry-count + 1` e `x-original-routing-key` (a routing key original: a volta para `{fila}` é por dead-letter, que troca a key pelo nome da fila), espera a confirmação do broker e dá `ack` na original. Ao expirar, volta para `{fila}`. Depois de `maxRetries` (padrão 5): `nack` → DLQ.
+- **Reprocessar a DLQ:** a cópia vai direto para `{fila}` (exchange padrão), com o mesmo `message_id`, sem `x-retry-count` nem headers `x-death`/`x-first-death-*`/`x-last-death-*`, e com `x-original-routing-key` (do header ou do `x-death` da fila). Na api Node: `pnpm dlq:replay <fila>`.
 - Entrega **at-least-once**: todo consumer é idempotente pelo `message_id`.
 - Publicação com **publisher confirms**: o relay do outbox só marca `published_at` depois da confirmação.

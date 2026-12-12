@@ -33,6 +33,8 @@ export type DeliveryRoutingKey = (typeof DeliveryRoutingKeys)[keyof typeof Deliv
 export const Headers = {
   AggregateId: "aggregate-id",
   RetryCount: "x-retry-count",
+  /** Routing key de publicação, preservada nas cópias do retry (ver originalRoutingKeyOf). */
+  OriginalRoutingKey: "x-original-routing-key",
   TraceParent: "traceparent",
 } as const;
 

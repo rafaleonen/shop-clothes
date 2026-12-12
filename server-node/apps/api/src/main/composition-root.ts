@@ -12,6 +12,7 @@ import { DrizzleStockOverviewReader } from "@/infrastructure/persistence/reposit
 import { RedisCartRepository } from "@/infrastructure/redis/repositories/redis-cart.repository";
 import { createS3Client } from "@/infrastructure/s3/s3-client";
 import { S3Store } from "@/infrastructure/s3/s3-store";
+import { OtelOrderMetrics } from "@/infrastructure/telemetry/otel-order-metrics";
 import { createHttpDependencies, type HttpDependencies } from "./http-dependencies";
 import { createSharedResources } from "./shared-resources";
 
@@ -69,6 +70,7 @@ export async function createContainer(config: Config): Promise<Container> {
     hasher: new Argon2Hasher(),
     clock,
     logger,
+    orderMetrics: new OtelOrderMetrics(),
     refreshTokenGenerator: new CryptoRefreshTokenGenerator(),
     refreshTokenTtlSeconds: config.REFRESH_TOKEN_TTL_SECONDS,
     secureCookies: config.NODE_ENV === "production",

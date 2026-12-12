@@ -36,6 +36,8 @@ export function isOrderRoutingKey(value: string): value is OrderRoutingKey {
 export const Headers = {
   AggregateId: "aggregate-id",
   RetryCount: "x-retry-count",
+  /** Routing key de publicação, preservada nas cópias do retry (ver originalRoutingKeyOf). */
+  OriginalRoutingKey: "x-original-routing-key",
   TraceParent: "traceparent",
 } as const;
 

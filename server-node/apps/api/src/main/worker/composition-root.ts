@@ -40,6 +40,7 @@ import { RabbitMqPublisher } from "@/infrastructure/messaging/rabbitmq-publisher
 import { HttpPaymentGateway } from "@/infrastructure/payment/http-payment-gateway";
 import { RedisBestSellersRanking } from "@/infrastructure/redis/read-models/redis-best-sellers-ranking";
 import { PeriodicJob } from "@/infrastructure/scheduling/periodic-job";
+import { OtelOrderMetrics } from "@/infrastructure/telemetry/otel-order-metrics";
 import { createSharedResources } from "../shared-resources";
 
 /** O worker montado. Já está rodando quando `createWorker` resolve. */
@@ -71,7 +72,8 @@ export async function createWorker(config: Config): Promise<Worker> {
   const { logger, clock, redis, repositories, unitOfWork } = shared;
 
   // ---- Casos de uso das transições do pedido (todos pela inbox + outbox). ----
-  const transitions = { unitOfWork, clock, logger };
+  // Métricas de negócio do pedido (status, tempo desde o checkout): ver telemetry/README.md.
+  const transitions = { unitOfWork, clock, logger, metrics: new OtelOrderMetrics() };
   const allocation = new StockAllocationService();
   const paymentGateway = new HttpPaymentGateway({
     baseUrl: config.PAYMENT_URL,

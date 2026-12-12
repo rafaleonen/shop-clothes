@@ -1,6 +1,7 @@
 import { left, right, type Either } from "@/core/either";
 import type { Clock } from "@/application/ports/clock";
 import type { Logger } from "@/application/ports/logger";
+import { noOrderMetrics, type OrderMetrics } from "@/application/ports/order-metrics";
 import type { Repositories, UnitOfWork } from "@/application/ports/unit-of-work";
 import type { Order } from "@/domain/entities/order.entity";
 import type { OrderStatus } from "@/domain/enums/order.enums";
@@ -51,6 +52,8 @@ export interface OrderTransitionDependencies {
   unitOfWork: UnitOfWork;
   clock: Clock;
   logger: Logger;
+  /** Métricas de negócio (contagem e tempo desde o checkout). Sem ela, nada é medido. */
+  metrics?: OrderMetrics;
 }
 
 /**
@@ -68,13 +71,18 @@ export interface OrderTransitionDependencies {
  *
  * Qualquer `left` desfaz tudo, inclusive a inbox: o retry do consumer processa de novo (um
  * conflito de version resolve na próxima entrega; uma transição inválida acaba na DLQ).
+ *
+ * Depois do commit, só quando o resultado é `applied`, registra a métrica de negócio: uma
+ * duplicata ou um `already_applied` não contam de novo.
  */
 export async function applyOrderTransition<E>(
-  { unitOfWork, clock, logger }: OrderTransitionDependencies,
+  { unitOfWork, clock, logger, metrics = noOrderMetrics }: OrderTransitionDependencies,
   trigger: OrderTransitionTrigger | OrderTransitionTarget,
   target: OrderStatus,
   apply: (order: Order, now: Date, repositories: Repositories) => Promise<Either<E, void>>,
 ): Promise<Either<OrderTransitionError | E, OrderTransitionOutcome>> {
+  // Lido dentro da transação, usado na métrica depois do commit.
+  let placedAt: Date | undefined;
   const result = await unitOfWork.run(
     async (repositories): Promise<Either<OrderTransitionError | E, OrderTransitionOutcome>> => {
       const { inbox, orders, outbox } = repositories;
@@ -91,6 +99,7 @@ export async function applyOrderTransition<E>(
       const order = await orders.findById(trigger.orderId);
       if (!order) return left(new OrderNotFoundError(trigger.orderId));
       if (order.status === target) return right("already_applied");
+      placedAt = order.placedAt;
 
       const applied = await apply(order, trigger.occurredAt, repositories);
       if (applied.isLeft()) return left(applied.value);
@@ -112,6 +121,7 @@ export async function applyOrderTransition<E>(
     logger.warn("order.transition_rejected", { ...ctx, error: result.value });
   } else if (result.value === "applied") {
     logger.info("order.status_changed", ctx);
+    if (placedAt) metrics.statusChanged({ status: target, placedAt, occurredAt: trigger.occurredAt });
   } else {
     logger.debug(`order.transition_${result.value}`, ctx);
   }

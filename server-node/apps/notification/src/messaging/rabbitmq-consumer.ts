@@ -3,6 +3,7 @@ import type { Logger } from "@/shared/logger";
 import {
   asError,
   decideOnFailure,
+  originalRoutingKeyOf,
   retryCountOf,
   toIncomingMessage,
   toRetryPublishOptions,
@@ -80,7 +81,7 @@ export class RabbitMqConsumer implements RabbitMqParticipant {
     const log = this.logger.child({
       queue: this.definition.queue,
       messageId: msg.properties.messageId as unknown,
-      routingKey: msg.fields.routingKey,
+      routingKey: originalRoutingKeyOf(msg),
     });
 
     try {

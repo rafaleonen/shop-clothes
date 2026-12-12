@@ -24,6 +24,7 @@ import { makeStockItem } from "@test/factories/make-stock-item";
 import { FixedClock } from "@test/fakes/fixed-clock";
 import { InMemoryUnitOfWork } from "@test/fakes/in-memory-unit-of-work";
 import { SequentialIdGenerator } from "@test/fakes/sequential-id-generator";
+import { SpyOrderMetrics } from "@test/fakes/spy-order-metrics";
 import { expectLeft, expectRight } from "@test/helpers/either";
 import { cardLast4, money, productName, sku, stockLevel } from "@test/helpers/value-objects";
 import { InMemoryCartRepository } from "@test/repositories/in-memory-cart.repository";
@@ -75,6 +76,7 @@ describe("PlaceOrder", () => {
   let stock: InMemoryStockRepository;
   let idempotencyKeys: InMemoryIdempotencyRepository;
   let uow: InMemoryUnitOfWork;
+  let metrics: SpyOrderMetrics;
 
   const makeSut = () => {
     uow = new InMemoryUnitOfWork({ products, orders, outbox, stock, idempotencyKeys });
@@ -88,6 +90,7 @@ describe("PlaceOrder", () => {
       allocation: new StockAllocationService(),
       idGenerator: new SequentialIdGenerator(),
       clock: new FixedClock(NOW),
+      metrics,
     });
   };
 
@@ -125,6 +128,7 @@ describe("PlaceOrder", () => {
       makeStockItem({ onHand: stockLevel(1) }, "product-2"), // a última unidade
     ]);
     idempotencyKeys = new InMemoryIdempotencyRepository();
+    metrics = new SpyOrderMetrics();
   });
 
   it("cria o pedido pendente com o preço copiado, reserva o estoque, grava o evento e esvazia o carrinho", async () => {
@@ -218,6 +222,16 @@ describe("PlaceOrder", () => {
     expect(uow).toMatchObject({ commits: 0, rollbacks: 1 });
   });
 
+  it("métrica: o pedido novo conta como PENDING; uma falha não conta", async () => {
+    expectRight(await place());
+    await carts.delete(USER);
+    expectLeft(await place());
+
+    expect(metrics.changes).toEqual([
+      { status: OrderStatusEnum.Pending, placedAt: NOW, occurredAt: NOW },
+    ]);
+  });
+
   describe("Idempotency-Key", () => {
     it("registra a chave na transação do pedido, apontando para ele", async () => {
       const { order } = expectRight(await place({ idempotencyKey: KEY }));
@@ -240,6 +254,7 @@ describe("PlaceOrder", () => {
       const again = expectRight(await place({ idempotencyKey: KEY }));
 
       expect(again).toMatchObject({ replayed: true });
+      expect(metrics.changes).toHaveLength(1); // a repetição não é outro pedido
       expect(again.order.id).toBe(first.order.id);
       expect(orders.items).toHaveLength(1);
       expect(outbox.items).toHaveLength(1);

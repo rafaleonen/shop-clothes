@@ -24,6 +24,7 @@ API HTTP do ecommerce (Fastify + Zod + Drizzle), dona do Postgres: catálogo, ca
 | `pnpm test:all` | Os três projetos do Vitest |
 | `pnpm lint` / `pnpm lint:fix` | ESLint (type-checked) |
 | `./node_modules/.bin/tsc --noEmit -p .` | Type-check (TS 7) |
+| `pnpm dlq:replay <fila> [--limit N] [--dry-run]` | Devolve as mensagens de `{fila}.dlq` à fila principal, com a routing key original (ver o README de mensageria). `--dry-run` só lista |
 | `pnpm openapi:export` / `openapi:check` | Grava `contracts/openapi.yaml` a partir das rotas (sem banco nem Redis) / só confere se está atualizado (sai com 1) |
 
 Antes de concluir uma alteração: type-check, lint e `pnpm test` passando. Mudou rota ou schema HTTP: `pnpm openapi:export`.

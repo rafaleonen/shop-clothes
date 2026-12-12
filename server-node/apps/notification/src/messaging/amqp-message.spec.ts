@@ -1,6 +1,11 @@
 import type { ConsumeMessage } from "amqplib";
 import { describe, expect, it } from "vitest";
-import { decideOnFailure, toIncomingMessage, toRetryPublishOptions } from "./amqp-message";
+import {
+  decideOnFailure,
+  originalRoutingKeyOf,
+  toIncomingMessage,
+  toRetryPublishOptions,
+} from "./amqp-message";
 import { InvalidMessageError } from "./incoming-message";
 
 function consumeMessage(
@@ -50,8 +55,32 @@ describe("toRetryPublishOptions", () => {
       type: "order.paid",
       persistent: true,
       expiration: "5000",
-      headers: { "aggregate-id": "order-1", "x-retry-count": 3 },
+      headers: { "aggregate-id": "order-1", "x-retry-count": 3, "x-original-routing-key": "order.paid" },
     });
+  });
+
+  it("numa segunda volta, mantém a key original (não o nome da fila)", () => {
+    const msg = afterRetry(consumeMessage({ headers: { "aggregate-id": "order-1", "x-original-routing-key": "order.paid" } }));
+
+    expect(toRetryPublishOptions(msg, 5000).headers).toMatchObject({ "x-original-routing-key": "order.paid" });
+  });
+});
+
+/** Como a mensagem chega depois da fila de retry: a routing key do envelope vira o nome da fila. */
+function afterRetry(msg: ConsumeMessage): ConsumeMessage {
+  return { ...msg, fields: { ...msg.fields, routingKey: "fila.qualquer" } };
+}
+
+describe("originalRoutingKeyOf", () => {
+  it("sem header, usa a routing key do envelope", () => {
+    expect(originalRoutingKeyOf(consumeMessage())).toBe("order.paid");
+  });
+
+  it("depois do retry, usa o header e toIncomingMessage repassa a key original", () => {
+    const msg = afterRetry(consumeMessage({ headers: { "aggregate-id": "order-1", "x-original-routing-key": "order.paid" } }));
+
+    expect(originalRoutingKeyOf(msg)).toBe("order.paid");
+    expect(toIncomingMessage(msg).routingKey).toBe("order.paid");
   });
 });
 

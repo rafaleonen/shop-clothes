@@ -100,6 +100,12 @@ services:
   otel-lgtm:
     image: grafana/otel-lgtm
     ports: ["3001:3000", "4317:4317", "4318:4318"]
+    volumes:
+      # Prometheus com o scrape do RabbitMQ (profundidade das filas); o resto é o padrão da imagem.
+      - ./otel-lgtm/prometheus.yaml:/otel-lgtm/prometheus.yaml:ro
+      # Dashboard "shop-clothes: visão geral" (pasta shop-clothes no Grafana).
+      - ./otel-lgtm/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/custom.yaml:ro
+      - ./otel-lgtm/dashboards:/otel-lgtm/grafana/conf/provisioning/dashboards/custom:ro
 
   mailpit:
     image: axllent/mailpit

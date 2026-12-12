@@ -1,0 +1,12 @@
+# Provider de dashboards do Grafana do otel-lgtm: carrega os JSON de ./dashboards (montados em
+# /otel-lgtm/grafana/conf/provisioning/dashboards/custom). Editar pela UI não grava no arquivo:
+# exporte o JSON e substitua aqui.
+apiVersion: 1
+providers:
+  - name: shop-clothes
+    type: file
+    folder: shop-clothes
+    allowUiUpdates: true
+    options:
+      path: /otel-lgtm/grafana/conf/provisioning/dashboards/custom
+      foldersFromFilesStructure: false

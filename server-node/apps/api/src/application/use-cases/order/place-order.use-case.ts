@@ -6,6 +6,7 @@ import type {
   IdempotencyRepository,
 } from "@/application/ports/idempotency";
 import type { IdGenerator } from "@/application/ports/id-generator";
+import { noOrderMetrics, type OrderMetrics } from "@/application/ports/order-metrics";
 import type { UnitOfWork } from "@/application/ports/unit-of-work";
 import { Order } from "@/domain/entities/order.entity";
 import { EmptyCartError } from "@/domain/errors/cart.errors";
@@ -65,6 +66,8 @@ export interface PlaceOrderDependencies {
   allocation: StockAllocationService;
   idGenerator: IdGenerator;
   clock: Clock;
+  /** Métricas de negócio: o pedido novo conta como `PENDING` (a repetição pela chave, não). */
+  metrics?: OrderMetrics;
 }
 
 type Placement = { kind: "placed"; order: Order } | { kind: "replay" };
@@ -121,6 +124,12 @@ export class PlaceOrder {
     if (placed.isLeft()) return left(placed.value);
 
     if (placed.value.kind === "placed") {
+      const order = placed.value.order;
+      (this.deps.metrics ?? noOrderMetrics).statusChanged({
+        status: order.status,
+        placedAt: order.placedAt,
+        occurredAt: order.placedAt,
+      });
       await this.deps.carts.delete(input.userId);
       return right({ order: placed.value.order, replayed: false });
     }

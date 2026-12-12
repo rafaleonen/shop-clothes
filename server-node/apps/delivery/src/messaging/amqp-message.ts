@@ -64,7 +64,17 @@ export function toIncomingMessage(msg: ConsumeMessage): IncomingMessage {
     throw new InvalidMessageError(`mensagem ${messageId} não é JSON`, { cause });
   }
 
-  return { messageId, routingKey: msg.fields.routingKey, aggregateId, body, headers };
+  return { messageId, routingKey: originalRoutingKeyOf(msg), aggregateId, body, headers };
+}
+
+/**
+ * Routing key com que a mensagem foi publicada. Depois do retry, `fields.routingKey` é o nome
+ * da fila (dead-lettering da fila de atraso troca a key pela `x-dead-letter-routing-key`); por
+ * isso a cópia do retry leva a original no header `x-original-routing-key`.
+ */
+export function originalRoutingKeyOf(msg: ConsumeMessage): string {
+  const header: unknown = msg.properties.headers?.[Headers.OriginalRoutingKey];
+  return typeof header === "string" && header !== "" ? header : msg.fields.routingKey;
 }
 
 export function retryCountOf(msg: ConsumeMessage): number {
@@ -82,7 +92,8 @@ export function toRetryPublishOptions(msg: ConsumeMessage, delayMs: number): Opt
     ...(typeof p.timestamp === "number" ? { timestamp: p.timestamp } : {}),
     persistent: true,
     expiration: String(delayMs),
-    headers: { ...p.headers, [Headers.RetryCount]: retryCountOf(msg) + 1 },
+    headers: { ...p.headers, [Headers.RetryCount]: retryCountOf(msg) + 1,
+      [Headers.OriginalRoutingKey]: originalRoutingKeyOf(msg), },
   };
 }
 

@@ -38,6 +38,7 @@ Duas regras guiam o desenho:
 | `rabbitmq-connection.ts` | `connectRabbitMq`: conexão com reconexão automática; interface `RabbitMqParticipant` | `main/worker/composition-root.ts`, **uma vez**, depois de criar publisher e consumers | Canais morrem com a conexão; o `setup` de cada participante roda a cada (re)conexão e recria canal, topologia e `consume` |
 | `rabbitmq-publisher.ts` | `RabbitMqPublisher`: implementa a porta `EventPublisher` com **publisher confirms** | Criado no composition-root; usado **só** pelo `PublishOutboxBatch` (relay) | `publish` só resolve quando o broker gravou: o relay só marca `published_at` depois disso |
 | `rabbitmq-consumer.ts` | `RabbitMqConsumer`: liga uma fila a um `MessageHandler`; ack manual, prefetch, retry e DLQ; `stop()` para o shutdown | Um por fila, no composition-root; `stop()` no `worker.stop()` | Toda a mecânica de ack/retry/DLQ fica num lugar; os consumers de negócio só traduzem |
+| `dlq-replay.ts` | `replayDeadLetters`: tira mensagens de `{fila}.dlq` e devolve à fila principal (ou só lista, no dry-run) | `pnpm dlq:replay` (`main/dlq-replay.ts`) | Reprocessar depois de corrigir a causa, sem plugin shovel no broker; ver seção 15 |
 | `amqp-message.ts` | Funções **puras**: `toPublishArgs`, `toIncomingMessage`, `retryCountOf`, `toRetryPublishOptions`, `decideOnFailure`, `asError` | Publisher e consumer | Tradução e regra de decisão testadas em unit, sem broker |
 | `incoming-message.ts` | `IncomingMessage` (mensagem sem amqplib), `MessageHandler`, `InvalidMessageError` | Consumers de negócio implementam `MessageHandler` | É o contrato entre a mecânica (RabbitMqConsumer) e a tradução (consumer de negócio) |
 | `consumers/*.consumer.ts` | Um consumer de negócio por finalidade: `QueueDefinition` + schema Zod + chamada do caso de uso + mapeamento de erros | Embrulhado num `RabbitMqConsumer` no composition-root | Fila própria por finalidade: uma falha num não atrasa os outros |
@@ -90,6 +91,7 @@ Para cada `QueueDefinition` (`{ queue, bindings, exchange?, obsoleteBindings? }`
 | header `aggregate-id` | Id do agregado (o pedido) |
 | header `traceparent` | Contexto W3C do trace: o do span de publicação, que é filho da requisição que gravou o evento no outbox (ver [telemetria](../telemetry/README.md)) |
 | header `x-retry-count` | Quantas vezes voltou do retry (ausente = primeira entrega) |
+| header `x-original-routing-key` | Só nas cópias do retry e do reprocessamento da DLQ: a routing key de publicação. A volta da fila de retry passa por dead-letter, que troca a routing key pelo nome da fila; `toIncomingMessage` (por `originalRoutingKeyOf`) usa este header quando existe, então o handler sempre vê a key original |
 | corpo | `payload` do evento, em JSON (datas ISO 8601, dinheiro em centavos) |
 
 Sem `messageId`, sem `aggregate-id` ou com corpo que não é JSON, a mensagem é inválida: `toIncomingMessage` devolve `left(InvalidMessageError)` e ela vai **direto para a DLQ**, sem nem chegar ao handler.
@@ -167,7 +169,8 @@ msg chega ─▶ toIncomingMessage ─▶ handler.handle(message)
 
 Detalhes que importam:
 
-- **Retry não é `nack` com requeue**: requeue devolve na hora, no começo da fila, e vira loop quente. A cópia vai para `{fila}.retry` com `expiration` e `x-retry-count + 1`; **só depois do confirm** a original recebe `ack`. Um crash no meio entrega a mensagem de novo (at-least-once), nunca perde.
+- **Retry não é `nack` com requeue**: requeue devolve na hora, no começo da fila, e vira loop quente. A cópia vai para `{fila}.retry` com `expiration`, `x-retry-count + 1` e `x-original-routing-key`; **só depois do confirm** a original recebe `ack`. Um crash no meio entrega a mensagem de novo (at-least-once), nunca perde.
+- **A routing key sobrevive ao retry**: quando o TTL expira, a fila de retry devolve a mensagem por dead-letter com `x-dead-letter-routing-key = {fila}`, e o `fields.routingKey` da nova entrega passa a ser o nome da fila. Consumers que despacham pela routing key (`api.delivery-status`) mandariam a mensagem para a DLQ como "routing key desconhecida"; por isso a key original viaja no header `x-original-routing-key`.
 - **`prefetch`** (`RABBITMQ_PREFETCH`) é quantas mensagens ficam em processamento ao mesmo tempo por consumer: é o controle de concorrência.
 - **Canal caiu no meio do ack/retry**: só loga. A mensagem não recebeu ack e o broker entrega de novo na reconexão.
 - **`msg === null`**: o broker cancelou o consumer (fila apagada). Ele volta na próxima reconexão.
@@ -285,7 +288,9 @@ O que as últimas requisições da api gravaram no outbox sai no próximo lote d
 | `consumers/*.consumer.spec.ts` | unit | Validação do payload e mapeamento de cada erro do caso de uso (ack / DLQ / retry) |
 | `outbox-relay.spec.ts` | unit | Quando o loop roda de novo, espera, sobrevive a exceção e para |
 | `application/use-cases/outbox/publish-outbox-batch.use-case.spec.ts` | unit | Ordem, parada na primeira falha, `markPublished` |
-| `rabbitmq.int.spec.ts` | integração (Testcontainers, precisa do Docker) | Publicação e entrega com headers, retry até dar certo, DLQ por tentativas esgotadas, mensagem inválida e sem `aggregate-id` direto na DLQ, `stop` esperando a mensagem em processamento, publish sem conexão |
+| `rabbitmq.int.spec.ts` | integração (Testcontainers, precisa do Docker) | Publicação e entrega com headers, retry até dar certo (com a routing key original em todas as tentativas), DLQ por tentativas esgotadas, mensagem inválida e sem `aggregate-id` direto na DLQ, `stop` esperando a mensagem em processamento, publish sem conexão |
+| `dlq-replay.spec.ts` | unit | Routing key original (header ou `x-death`), resumo da mensagem, propriedades da cópia reprocessada |
+| `dlq-replay.int.spec.ts` | integração (Testcontainers) | Dry-run sem tirar nada, replay depois do retry e direto da DLQ, `--limit`, mensagem sem routing key fica, fila inexistente |
 
 Para testar um caso de uso disparado por evento, não suba o broker: chame o caso de uso com fakes (`InMemoryUnitOfWork`, `InMemoryBestSellersRanking`). O `rabbitmq.int.spec.ts` já garante a mecânica.
 
@@ -311,11 +316,28 @@ Todos estruturados (pino), com `queue`, `messageId` e `routingKey` no contexto d
 | --- | --- | --- |
 | Boot falha com `PRECONDITION_FAILED` | Fila já existe com outros argumentos | Apague a fila no painel (`:15672`) e suba de novo |
 | Evento publicado não chega em ninguém | Nenhuma fila ligada à routing key quando ele saiu (o broker descarta) | Suba o consumer ao menos uma vez antes, para declarar a fila |
-| Mensagens acumulando na `.dlq` | Payload fora do contrato, ou erro permanente | Veja o log `rabbitmq.message_dead_lettered`; corrija e reprocesse pelo painel (shovel/move para a fila principal) |
+| Mensagens acumulando na `.dlq` | Payload fora do contrato, ou erro permanente | Veja o log `rabbitmq.message_dead_lettered` (e o painel "Mensagens nas DLQs" do dashboard); corrija e reprocesse com `pnpm dlq:replay <fila>` (ver **Reprocessar a DLQ**) |
 | `outbox_messages` com `published_at` nulo crescendo | Broker fora, ou relay parado | Veja `outbox.publish_failed` / `relay_batch_failed`; quando o broker volta, o relay drena sozinho, na ordem |
 | Mesmo efeito aplicado duas vezes | Consumer sem idempotência | Inbox na mesma `UnitOfWork` do efeito (Postgres) ou `SET NX` no `eventId` (Redis) |
 
+## 15. Reprocessar a DLQ (`pnpm dlq:replay`)
+
+Uma mensagem na `{fila}.dlq` falhou de vez (payload fora do contrato, bug, dependência fora do ar além do retry). Depois de corrigir a causa, com o worker de pé:
+
+```bash
+pnpm dlq:replay api.payment --dry-run    # só lista: messageId, routing key original, pedido, motivo, tentativas, quando caiu
+pnpm dlq:replay api.payment --limit 10   # reprocessa até 10 (padrão: 100)
+```
+
+Aceita o nome com ou sem `.dlq` e usa o `RABBITMQ_URL` do `.env`. A lógica fica em `dlq-replay.ts` (`replayDeadLetters`); a CLI é `main/dlq-replay.ts`.
+
+- Tira as mensagens com `channel.get` (sem ack) e republica **direto na fila principal** (exchange padrão), não na exchange de origem: só o consumer que falhou reprocessa; as outras filas ligadas ao mesmo evento já processaram a cópia delas.
+- A routing key original vai em `x-original-routing-key`: do próprio header (a mensagem passou pelo retry) ou do `x-death` da fila principal (foi direto para a DLQ). Sem nenhum dos dois, a mensagem **fica** na DLQ e a CLI avisa.
+- A cópia recomeça as tentativas (sem `x-retry-count`) e sai sem os headers de dead-letter (`x-death`, `x-first-death-*`, `x-last-death-*`). O `messageId` é o mesmo: a inbox continua deduplicando (uma mensagem que caiu na DLQ não gravou na inbox, porque o rollback desfez).
+- Cada mensagem só recebe `ack` na DLQ depois do confirm da cópia: um crash no meio, no pior caso, deixa uma cópia a mais, que a inbox descarta. As que ficam (dry-run, sem routing key) voltam à DLQ no fim (`nack` com requeue), não no meio, senão o `get` seguinte pegaria a mesma de novo.
+- Voltou para a DLQ de novo: a causa não foi corrigida. Não há proteção contra loop manual (cada rodada é um comando).
+
 ## Pendências
 
-- **Nenhum caso de uso grava no outbox ainda**: o primeiro será o checkout (`order.created`).
-- **Profundidade das filas** no Grafana ainda não existe (vem do RabbitMQ, não da api: plugin Prometheus do broker). Trace e RED por consumer já existem: ver [telemetria](../telemetry/README.md).
+- **Alerta** de DLQ com mensagens e de SLO do checkout: o dashboard mostra (painéis com limiar), mas nada avisa sozinho. Faltaria uma regra de alerta no Grafana (provisioning em `infra/otel-lgtm`).
+- **Delivery e notification** não têm `dlq:replay`: as DLQs deles (`delivery.*.dlq`, `notification.*.dlq`) ainda se reprocessam pelo painel. A lógica de `dlq-replay.ts` é a mesma; bastaria copiar (como o resto da mensageria desses serviços).

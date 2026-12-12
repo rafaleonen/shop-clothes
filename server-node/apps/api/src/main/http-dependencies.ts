@@ -2,6 +2,7 @@ import type { OrderStatusHistoryReader } from "@/application/ports/order-status-
 import type { StockMovementReader } from "@/application/ports/stock-movement-reader";
 import type { StockOverviewReader } from "@/application/ports/stock-overview-reader";
 import type { Clock } from "@/application/ports/clock";
+import { noOrderMetrics, type OrderMetrics } from "@/application/ports/order-metrics";
 import type { Hasher } from "@/application/ports/hasher";
 import type { IdGenerator } from "@/application/ports/id-generator";
 import type { Logger } from "@/application/ports/logger";
@@ -113,6 +114,8 @@ export interface HttpDependenciesInput {
   clock: Clock;
   /** Para as transições do pedido aplicadas pelo webhook de pagamento. */
   logger: Logger;
+  /** Métricas de negócio do pedido (checkout e transições pelo HTTP). Padrão: nenhuma. */
+  orderMetrics?: OrderMetrics;
   refreshTokenGenerator: RefreshTokenGenerator;
   /** Vida do refresh token: no banco e no `maxAge` do cookie. */
   refreshTokenTtlSeconds: number;
@@ -138,6 +141,7 @@ export function createHttpDependencies({
   hasher,
   clock,
   logger,
+  orderMetrics = noOrderMetrics,
   refreshTokenGenerator,
   refreshTokenTtlSeconds,
   secureCookies,
@@ -147,7 +151,7 @@ export function createHttpDependencies({
 
   const createUser = new CreateUser(users, idGenerator, hasher, clock);
   // Transições do pedido pelo webhook de pagamento: mesmos casos de uso dos consumers do worker.
-  const transitions = { unitOfWork, clock, logger };
+  const transitions = { unitOfWork, clock, logger, metrics: orderMetrics };
   const allocation = new StockAllocationService();
   const sessionIssuer = new SessionIssuer(
     refreshTokens,
@@ -202,6 +206,7 @@ export function createHttpDependencies({
           allocation,
           idGenerator,
           clock,
+          metrics: orderMetrics,
         }),
         list: new LoadOrders(orders),
         findById: new LoadOrderById(orders),

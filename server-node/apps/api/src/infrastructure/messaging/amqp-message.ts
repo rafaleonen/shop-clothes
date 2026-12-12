@@ -72,11 +72,21 @@ export function toIncomingMessage(
 
   return right({
     messageId,
-    routingKey: msg.fields.routingKey,
+    routingKey: originalRoutingKeyOf(msg),
     aggregateId,
     body,
     headers,
   });
+}
+
+/**
+ * Routing key com que a mensagem foi publicada. Depois do retry, `fields.routingKey` é o nome
+ * da fila (dead-lettering da fila de atraso troca a key pela `x-dead-letter-routing-key`); por
+ * isso a cópia do retry leva a original no header `x-original-routing-key`.
+ */
+export function originalRoutingKeyOf(msg: ConsumeMessage): string {
+  const header: unknown = msg.properties.headers?.[Headers.OriginalRoutingKey];
+  return typeof header === "string" && header !== "" ? header : msg.fields.routingKey;
 }
 
 /** Quantas vezes esta mensagem já voltou do retry (0 na primeira entrega). */
@@ -103,6 +113,7 @@ export function toRetryPublishOptions(
     headers: {
       ...p.headers,
       [Headers.RetryCount]: retryCountOf(msg) + 1,
+      [Headers.OriginalRoutingKey]: originalRoutingKeyOf(msg),
     },
   };
 }

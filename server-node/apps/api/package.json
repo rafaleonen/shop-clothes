@@ -18,6 +18,7 @@
     "lint:fix": "eslint . --fix",
     "db:pull": "drizzle-kit pull",
     "openapi:export": "tsx src/main/export-openapi.ts",
+    "dlq:replay": "tsx --env-file-if-exists=.env src/main/dlq-replay.ts",
     "openapi:check": "tsx src/main/export-openapi.ts --check"
   },
   "type": "module",

@@ -11,6 +11,7 @@ import { makeOrder } from "@test/factories/make-order";
 import { FixedClock } from "@test/fakes/fixed-clock";
 import { InMemoryUnitOfWork } from "@test/fakes/in-memory-unit-of-work";
 import { SpyLogger } from "@test/fakes/spy-logger";
+import { SpyOrderMetrics } from "@test/fakes/spy-order-metrics";
 import { expectLeft, expectRight } from "@test/helpers/either";
 import { InMemoryInboxRepository } from "@test/repositories/in-memory-inbox.repository";
 import { InMemoryOrderRepository } from "@test/repositories/in-memory-order.repository";
@@ -34,13 +35,14 @@ describe("applyOrderTransition", () => {
   let outbox: InMemoryOutboxRepository;
   let inbox: InMemoryInboxRepository;
   let logger: SpyLogger;
+  let metrics: SpyOrderMetrics;
   let uow: InMemoryUnitOfWork;
 
   /** A transição PAID → SHIPPED como exemplo; o caminho é o mesmo para todas. */
   const ship = (input = trigger) => {
     uow = new InMemoryUnitOfWork({ orders, outbox, inbox });
     return applyOrderTransition(
-      { unitOfWork: uow, clock: new FixedClock(NOW), logger },
+      { unitOfWork: uow, clock: new FixedClock(NOW), logger, metrics },
       input,
       OrderStatusEnum.Shipped,
       (order, now) => Promise.resolve(order.ship(now)),
@@ -58,6 +60,7 @@ describe("applyOrderTransition", () => {
     outbox = new InMemoryOutboxRepository();
     inbox = new InMemoryInboxRepository();
     logger = new SpyLogger();
+    metrics = new SpyOrderMetrics();
   });
 
   it("aplica: grava o status (version + 1), o evento no outbox e a mensagem na inbox", async () => {
@@ -127,5 +130,31 @@ describe("applyOrderTransition", () => {
     expect(outbox.items).toEqual([]);
     expect(inbox.items).toEqual([]);
     expect(uow.rollbacks).toBe(1);
+  });
+
+  describe("métricas de negócio", () => {
+    it("aplicada: registra o status, o checkout do pedido e a hora do fato", async () => {
+      const placedAt = (await saved()).placedAt;
+
+      await ship();
+
+      expect(metrics.changes).toEqual([{ status: OrderStatusEnum.Shipped, placedAt, occurredAt: AT }]);
+    });
+
+    it("duplicate e already_applied não contam de novo", async () => {
+      await ship();
+      await ship();
+      await ship({ ...trigger, eventId: "event-2" });
+
+      expect(metrics.changes).toHaveLength(1);
+    });
+
+    it("left (rollback) não conta", async () => {
+      orders = new ConflictingOrderRepository([makeOrder({ status: OrderStatusEnum.Paid })]);
+
+      await ship();
+
+      expect(metrics.changes).toEqual([]);
+    });
   });
 });

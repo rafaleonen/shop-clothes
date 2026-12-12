@@ -6,6 +6,7 @@ import {
   retryCountOf,
   toIncomingMessage,
   toPublishArgs,
+  originalRoutingKeyOf,
   toRetryPublishOptions,
 } from "./amqp-message";
 import { InvalidMessageError } from "./incoming-message";
@@ -126,6 +127,45 @@ describe("toRetryPublishOptions", () => {
       expiration: "5000",
       headers: { "aggregate-id": "order-1", "x-retry-count": 2 },
     });
+  });
+
+  it("guarda a routing key de publicação no x-original-routing-key", () => {
+    const options = toRetryPublishOptions(consumeMessage(), 5000);
+
+    expect(options.headers).toMatchObject({ "x-original-routing-key": "order.paid" });
+  });
+
+  it("numa segunda volta, mantém a key original (não o nome da fila)", () => {
+    const options = toRetryPublishOptions(
+      consumeMessage({
+        routingKey: "api.payment",
+        headers: { "aggregate-id": "order-1", "x-retry-count": 1, "x-original-routing-key": "order.paid" },
+      }),
+      5000,
+    );
+
+    expect(options.headers).toMatchObject({ "x-original-routing-key": "order.paid" });
+  });
+});
+
+describe("originalRoutingKeyOf", () => {
+  it.each([
+    ["sem header: a do envelope", {}, "order.paid"],
+    ["com header: a do header", { "x-original-routing-key": "order.created" }, "order.created"],
+    ["header vazio: a do envelope", { "x-original-routing-key": "" }, "order.paid"],
+  ])("%s", (_case, extra, expected) => {
+    const msg = consumeMessage({ headers: { "aggregate-id": "order-1", ...extra } });
+
+    expect(originalRoutingKeyOf(msg)).toBe(expected);
+  });
+
+  it("toIncomingMessage usa a key original depois do retry", () => {
+    const msg = consumeMessage({
+      routingKey: "api.payment",
+      headers: { "aggregate-id": "order-1", "x-original-routing-key": "order.paid" },
+    });
+
+    expect(expectRight(toIncomingMessage(msg)).routingKey).toBe("order.paid");
   });
 });
 

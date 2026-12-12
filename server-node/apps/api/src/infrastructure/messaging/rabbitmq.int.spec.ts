@@ -125,6 +125,13 @@ describe("RabbitMQ (publisher + consumer)", () => {
       1,
       2,
     ]);
+    // A volta do retry passa por dead-letter (que troca a routing key pelo nome da fila): o
+    // consumer precisa continuar vendo a original, porque despacha por ela.
+    expect(handler.received.map((m) => m.routingKey)).toEqual([
+      "order.flaky",
+      "order.flaky",
+      "order.flaky",
+    ]);
     expect(await dlqCount(definition.queue)).toBe(0);
   });
 
