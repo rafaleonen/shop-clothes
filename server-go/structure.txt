@@ -1,0 +1,49 @@
+server-go/
+├── go.mod
+├── sqlc.yaml
+├── Taskfile.yml
+├── .air/{api,worker,payment,delivery,notifications}.toml
+├── cmd/
+│   ├── api/main.go              # equivale a server.ts: só chama bootstrap
+│   ├── worker/main.go           # equivale a main/worker/worker.ts
+│   ├── dlq-replay/main.go
+│   ├── payment/main.go
+│   ├── delivery/main.go
+│   └── notifications/main.go
+└── internal/
+    ├── platform/                # equivale ao packages/* do Node (usado por todos os serviços)
+    │   ├── config/  logging/  telemetry/  rabbitmq/ (conexão, consumer base, retry/DLQ)
+    │
+    ├── api/                     # equivale a apps/api/src
+    │   ├── core/                # aggregate.go, domain_event.go, pagination.go
+    │   ├── domain/
+    │   │   ├── shared/          # money.go, quantity.go, sku.go, card_last4.go, image_url.go
+    │   │   ├── order/           # order.go, item.go, status.go (máquina de estados), events.go, errors.go, repository.go
+    │   │   ├── product/
+    │   │   ├── category/
+    │   │   ├── stock/           # stock_item.go, movement.go, allocation_service.go, repository.go
+    │   │   ├── user/
+    │   │   └── session/         # refresh_token.go, audience.go
+    │   ├── application/
+    │   │   ├── port/            # clock.go, uow.go, outbox.go, inbox.go, payment_gateway.go, token.go, store.go, readers...
+    │   │   ├── apperr/          # erros de aplicação
+    │   │   ├── ordering/        # place_order.go, ship_order.go, apply_order_transition.go, mark_paid.go...
+    │   │   ├── catalog/         # produtos e categorias
+    │   │   ├── inventory/       # adjust_stock.go, restock_products.go...
+    │   │   ├── cart/  sessions/  payment/  bestsellers/  maintenance/  outbox/
+    │   ├── infrastructure/
+    │   │   ├── postgres/
+    │   │   │   ├── queries/*.sql        # entrada do sqlc
+    │   │   │   ├── sqlcgen/             # código gerado (nunca editar)
+    │   │   │   ├── uow.go  mapper_*.go  order_repository.go  ...
+    │   │   ├── redis/           # cart, best-sellers (read model)
+    │   │   ├── messaging/       # publisher, outbox_relay.go, consumers/
+    │   │   ├── paymentclient/   # adaptador HTTP do PaymentGateway
+    │   │   ├── s3/  crypto/ (argon2, jwt)  clock/  scheduling/
+    │   ├── presentation/
+    │   │   └── http/            # router.go, handler/, dto/ (binding do Gin), presenter/, middleware/ (auth por audience), sse/
+    │   └── bootstrap/           # shared_resources.go, http.go, worker.go  ← composition roots
+    │
+    ├── payment/                 # serviço pequeno: não precisa de todas as camadas
+    ├── delivery/
+    └── notifications/
