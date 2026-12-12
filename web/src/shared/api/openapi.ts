@@ -1,5 +1,5 @@
 /**
- * Atalhos de tipo sobre o `schema.d.ts`, gerado do `contracts/openapi.yaml` pelo
+ * Atalhos de tipo sobre o `schema.d.ts`, gerado do `server/contracts/openapi.yaml` pelo
  * `pnpm api:types`. Nunca edite o `schema.d.ts` à mão: regenere quando o contrato mudar.
  */
 import type { paths } from "./schema";

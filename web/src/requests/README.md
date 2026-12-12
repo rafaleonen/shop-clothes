@@ -5,7 +5,7 @@ Como o web conversa com a API: tipos gerados do contrato, um cliente HTTP com au
 ```
 src/
 ├── shared/api/                 # infraestrutura, igual para todos os recursos
-│   ├── schema.d.ts             # GERADO do contracts/openapi.yaml (pnpm api:types); não editar
+│   ├── schema.d.ts             # GERADO do server/contracts/openapi.yaml (pnpm api:types); não editar
 │   ├── openapi.ts              # ApiResponse / ApiBody / ApiQuery: atalhos sobre o schema.d.ts
 │   ├── tokens.ts               # access token em memória por audience + aviso de sessão expirada
 │   ├── http.ts                 # apiRequest: URL, Bearer, JSON/multipart, refresh no 401, ApiError
@@ -20,7 +20,7 @@ O `QueryClientProvider` envolve o router em `src/main.tsx`, com o `queryClient` 
 
 ## Tipos: gerados do contrato
 
-O `contracts/openapi.yaml` é a fonte (exportado pela api Node). `pnpm api:types` (em `web/`) roda o `openapi-typescript` e grava `src/shared/api/schema.d.ts`. **Mudou o contrato, rode de novo**: o `pnpm build` acusa o que quebrou.
+O `server/contracts/openapi.yaml` é a fonte (exportado pela api Node). `pnpm api:types` (em `web/`) roda o `openapi-typescript` e grava `src/shared/api/schema.d.ts`. **Mudou o contrato, rode de novo**: o `pnpm build` acusa o que quebrou.
 
 Ninguém escreve tipo de API à mão. Cada recurso deriva os seus com os atalhos de `openapi.ts`:
 
@@ -37,7 +37,7 @@ Path e método são checados: um path que não existe no contrato não compila. 
 
 `apiRequest<T>(path, { method, query, body, headers, audience, signal })` devolve o JSON da resposta (`undefined` no 204).
 
-- **URL:** `VITE_API_URL` (tipado em `src/env.d.ts`), padrão `http://localhost:8080`. Toda stack sobe na mesma porta, então trocar de stack não muda o web. Valores `undefined`, `null` e `""` em `query` são omitidos; listas viram texto antes (ex.: `productIds.join(",")`).
+- **URL:** `VITE_API_URL` (tipado em `src/env.d.ts`), padrão `http://localhost:8080`. A api sobe nessa porta. Valores `undefined`, `null` e `""` em `query` são omitidos; listas viram texto antes (ex.: `productIds.join(",")`).
 - **Corpo:** objeto vira JSON com `Content-Type: application/json`. `FormData` vai como está (multipart; o navegador põe o `Content-Type` com o boundary), usado no upload de imagem. Sem `body`, sem `Content-Type` (o Fastify recusa JSON vazio).
 - **Headers extras:** `headers` (ex.: `Idempotency-Key`).
 - **Erro:** resposta fora de 2xx vira `ApiError`. `code` e `message` vêm da API; `field` nos erros de domínio (422/409); `issues` no 400 de validação (`VALIDATION_ERROR`). Use `isApiError(error)` para estreitar o tipo.

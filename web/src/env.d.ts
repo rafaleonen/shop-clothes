@@ -1,5 +1,5 @@
 interface ImportMetaEnv {
-  /** URL base da API (qualquer stack sobe em `:8080`). */
+  /** URL base da API (a api sobe em `:8080`). */
   readonly VITE_API_URL?: string;
 }
 

@@ -1,9 +1,13 @@
-# Orquestra a infra compartilhada (infra/compose.base.yml).
+# Orquestra a infra compartilhada (infra/compose.base.yml) e, opcionalmente, os serviços de
+# server/ em containers (infra/compose.server.yml).
 # Uso: `task --list` mostra os comandos.
 version: "3"
 
 vars:
   COMPOSE: docker compose -p shop-clothes -f infra/compose.base.yml
+  # Infra + os serviços de server/ em containers (server/Dockerfile).
+  COMPOSE_SERVER: "{{.COMPOSE}} -f infra/compose.server.yml"
+  SERVER_SERVICES: api worker payment delivery notification
 
 tasks:
   up:
@@ -11,21 +15,36 @@ tasks:
     cmds:
       - "{{.COMPOSE}} up -d --build"
 
+  server:up:
+    desc: Sobe a infra e os serviços de server/ em containers (api, worker, payment, delivery, notification); no lugar do `pnpm dev`
+    cmds:
+      - "{{.COMPOSE_SERVER}} up -d --build"
+
+  server:down:
+    desc: Derruba só os serviços de server/ (a infra continua de pé)
+    cmds:
+      - "{{.COMPOSE_SERVER}} rm -sf {{.SERVER_SERVICES}}"
+
+  server:logs:
+    desc: "Acompanha os logs dos serviços de server/ (todos ou um: task server:logs -- worker)"
+    cmds:
+      - "{{.COMPOSE_SERVER}} logs -f {{.CLI_ARGS | default .SERVER_SERVICES}}"
+
   down:
     desc: Derruba os containers (mantém os volumes)
     cmds:
-      - "{{.COMPOSE}} down --remove-orphans"
+      - "{{.COMPOSE_SERVER}} down --remove-orphans"
 
   destroy:
     desc: Derruba os containers e apaga os volumes (banco zerado)
     prompt: Isso apaga os volumes do Postgres e do ntfy. Continuar?
     cmds:
-      - "{{.COMPOSE}} down --remove-orphans --volumes"
+      - "{{.COMPOSE_SERVER}} down --remove-orphans --volumes"
 
   ps:
     desc: Lista os containers
     cmds:
-      - "{{.COMPOSE}} ps"
+      - "{{.COMPOSE_SERVER}} ps"
 
   logs:
     desc: "Acompanha os logs (todos ou um serviço: task logs -- postgres)"
@@ -33,17 +52,17 @@ tasks:
       - "{{.COMPOSE}} logs -f {{.CLI_ARGS}}"
 
   db:migrate:
-    desc: Aplica as migrations de contracts/db/migrations (tern)
+    desc: Aplica as migrations de server/contracts/db/migrations (tern)
     cmds:
       - "{{.COMPOSE}} run --rm --build migrate"
 
   db:seed:
-    desc: Recria os dados de desenvolvimento (contracts/db/seed.sql); roda as migrations antes
+    desc: Recria os dados de desenvolvimento (server/contracts/db/seed.sql); roda as migrations antes
     cmds:
       - "{{.COMPOSE}} run --rm seed"
 
   s3:seed:
-    desc: Reenvia as imagens de contracts/store/images.tsv para o S3 (LocalStack); o up já faz isso sozinho
+    desc: Reenvia as imagens de server/contracts/store/images.tsv para o S3 (LocalStack); o up já faz isso sozinho
     cmds:
       # Caminho dentro do sh -c: o Git Bash converteria um argumento /etc/... em C:/Program Files/Git/etc/...
       - "{{.COMPOSE}} exec localstack sh -c 'bash /etc/localstack/init/ready.d/init-s3.sh'"

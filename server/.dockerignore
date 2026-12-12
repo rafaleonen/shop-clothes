@@ -1,0 +1,21 @@
+# Dependências e builds locais: a imagem instala e compila do zero (e o node_modules
+# do Windows não serve no Linux).
+**/node_modules
+**/dist
+**/coverage
+**/.turbo
+**/*.tsbuildinfo
+
+# Segredos e configuração local: a configuração vem das variáveis de ambiente da task.
+**/.env
+**/.env.*
+
+# Não entram no build dos apps.
+contracts/store
+**/*.log
+.git
+.gitignore
+Dockerfile
+.dockerignore
+**/AGENTS.md
+**/CLAUDE.md

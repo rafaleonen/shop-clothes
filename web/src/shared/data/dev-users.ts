@@ -1,5 +1,5 @@
 /**
- * Usuários do seed de desenvolvimento (`contracts/db/seed.sql`), para o login rápido do
+ * Usuários do seed de desenvolvimento (`server/contracts/db/seed.sql`), para o login rápido do
  * header. Todos têm a mesma senha. Só faz sentido com o banco populado pelo seed.
  */
 export const DEV_PASSWORD = "senha123";

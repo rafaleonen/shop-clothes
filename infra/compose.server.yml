@@ -1,0 +1,113 @@
+# Os serviços de server/ em containers, com as imagens do server/Dockerfile (um target por
+# serviço). Vai junto com o compose.base.yml, no mesmo projeto:
+#
+#   docker compose -p shop-clothes -f infra/compose.base.yml -f infra/compose.server.yml up -d --build
+#
+# (ou `task server:up`). Ocupa as mesmas portas do `pnpm dev` (8080 e 8081): rode um ou outro.
+# Os endereços usam os nomes da rede do compose; o resto fica no padrão de cada env.ts.
+
+x-rabbitmq: &rabbitmq
+  RABBITMQ_URL: amqp://app:app@rabbitmq:5672
+
+x-telemetry: &telemetry
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4318
+
+x-api-env: &api-env
+  <<: [*rabbitmq, *telemetry]
+  POSTGRES_URL: postgres://app:app@postgres:5432/shop
+  REDIS_URL: redis://redis:6379
+  PAYMENT_URL: http://payment:8081
+  # A api fala com o LocalStack pela rede do compose; as URLs gravadas nos produtos usam o
+  # endereço que o navegador alcança.
+  S3_ENDPOINT: http://localstack:4566
+  S3_PUBLIC_URL: http://localhost:4566
+
+x-api-depends: &api-depends
+  migrate:
+    condition: service_completed_successfully
+  postgres:
+    condition: service_healthy
+  redis:
+    condition: service_healthy
+  rabbitmq:
+    condition: service_healthy
+  localstack:
+    condition: service_healthy
+
+services:
+  api:
+    build:
+      context: ../server
+      target: api
+    image: shop-clothes/api
+    environment: *api-env
+    ports: ["8080:8080"]
+    depends_on: *api-depends
+    healthcheck:
+      # A imagem slim não tem curl nem wget: o próprio node faz a requisição.
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8080/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  # Mesma imagem da api, outro comando (relay do outbox, consumers e retenção).
+  # O build é o mesmo do serviço api (sai do cache); só o command muda, como no ECS.
+  worker:
+    build:
+      context: ../server
+      target: api
+    image: shop-clothes/api
+    command: ["node", "--import", "./dist/worker-instrumentation.js", "dist/worker.js"]
+    environment: *api-env
+    depends_on: *api-depends
+    restart: unless-stopped
+
+  payment:
+    build:
+      context: ../server
+      target: payment
+    image: shop-clothes/payment
+    environment:
+      WEBHOOK_URL: http://api:8080/webhooks/payments
+    ports: ["8081:8081"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8081/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
+  delivery:
+    build:
+      context: ../server
+      target: delivery
+    image: shop-clothes/delivery
+    environment:
+      <<: *rabbitmq
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+  notification:
+    build:
+      context: ../server
+      target: notification
+    image: shop-clothes/notification
+    environment:
+      <<: *rabbitmq
+      DATABASE_URL: postgres://app:app@postgres:5432/shop
+      REDIS_URL: redis://redis:6379
+      SMTP_HOST: mailpit
+      NTFY_URL: http://ntfy:80
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
